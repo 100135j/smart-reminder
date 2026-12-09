@@ -1,0 +1,2357 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>床邊智慧護理守護系統（放大衛教圖・關懷語音倒數版）</title>
+    <!-- 載入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 載入 Google Fonts 思源黑體 / Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@600;700;800&family=Noto+Sans+TC:wght@500;700;900&display=swap" rel="stylesheet">
+    <!-- 載入 Tone.js 用於產生溫和提示音效與 30 秒倒數舒緩音樂 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    
+    <style>
+        body {
+            font-family: 'Noto Sans TC', 'Inter', sans-serif;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+            transition: background-color 0.4s ease;
+        }
+
+        @keyframes pulse-border {
+            0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.7); }
+            50% { transform: scale(1.015); box-shadow: 0 0 30px 10px rgba(255, 255, 255, 0.4); }
+        }
+        .speaking-highlight {
+            animation: pulse-border 1.5s infinite ease-in-out;
+        }
+
+        @keyframes flash-alert {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.75; }
+        }
+        .screen-flashing {
+            animation: flash-alert 0.8s infinite;
+        }
+
+        @keyframes music-wave {
+            0%, 100% { transform: scaleY(0.5); }
+            50% { transform: scaleY(1.2); }
+        }
+        .music-bar {
+            display: inline-block;
+            width: 4px;
+            height: 16px;
+            background-color: currentColor;
+            border-radius: 2px;
+            animation: music-wave 0.8s infinite ease-in-out;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col justify-between overflow-x-hidden bg-[#8B0000] text-white" id="app-body">
+
+    <!-- 頂部狀態列 -->
+    <header id="top-bar" class="w-full px-4 py-3 md:px-8 md:py-4 flex flex-wrap items-center justify-between gap-3 bg-black/30 backdrop-blur-sm border-b border-white/20">
+        <!-- 左側：床號與排程狀態 -->
+        <div class="flex items-center gap-3 md:gap-4">
+            <div class="bg-white text-gray-900 px-4 py-2 rounded-2xl shadow-md flex items-center gap-2">
+                <span id="ui-bed-label" class="text-base md:text-xl font-bold text-gray-600">床號</span>
+                <span id="display-bed-number" class="text-2xl md:text-4xl font-black tracking-wider text-red-700">08-1</span>
+            </div>
+            <div class="hidden sm:block">
+                <p id="ui-sys-title" class="text-sm md:text-base opacity-80 font-medium">床邊智慧護理守護系統</p>
+                <div id="schedule-badge" class="hidden text-xs md:text-sm bg-white/25 px-3 py-0.5 rounded-full mt-0.5 inline-flex items-center gap-1.5">
+                    <span>⏰</span>
+                    <span id="schedule-badge-text" class="font-bold"></span>
+                </div>
+            </div>
+        </div>
+
+        <!-- 中間：即時電子時鐘 -->
+        <div class="flex items-center gap-2 bg-black/40 px-4 py-1.5 rounded-2xl border border-white/15">
+            <span class="text-lg md:text-2xl">🕒</span>
+            <span id="live-clock" class="text-2xl md:text-4xl font-extrabold tracking-widest tabular-nums">08:30:00</span>
+        </div>
+
+        <!-- 右側：語言快捷切換、模式標籤與護理師設定 -->
+        <div class="flex items-center gap-2 md:gap-3 flex-wrap">
+            <div class="flex items-center bg-black/35 rounded-2xl p-1 border border-white/25">
+                <button onclick="switchLanguage('zh')" id="lang-btn-zh" class="px-2.5 py-1.5 rounded-xl text-sm md:text-base font-black transition bg-white text-gray-900">華語</button>
+                <button onclick="switchLanguage('nan')" id="lang-btn-nan" class="px-2.5 py-1.5 rounded-xl text-sm md:text-base font-black transition text-white hover:bg-white/20">台語</button>
+                <button onclick="switchLanguage('id')" id="lang-btn-id" class="px-2.5 py-1.5 rounded-xl text-sm md:text-base font-black transition text-white hover:bg-white/20">印尼語</button>
+                <button onclick="switchLanguage('en')" id="lang-btn-en" class="px-2.5 py-1.5 rounded-xl text-sm md:text-base font-black transition text-white hover:bg-white/20">EN</button>
+            </div>
+
+            <span id="mode-status-pill" class="px-3 md:px-4 py-2 rounded-2xl text-base md:text-xl font-black bg-white text-[#8B0000] shadow-md">
+                【 NPO 禁食中 】
+            </span>
+
+            <button onclick="openNurseModal()" title="護理師設定" class="p-2.5 md:px-4 md:py-2 rounded-2xl bg-white/20 hover:bg-white/30 active:scale-95 transition flex items-center gap-1.5 border border-white/30 text-sm md:text-base font-bold">
+                <span>👩‍⚕️</span>
+                <span id="ui-settings-btn" class="hidden md:inline">護理師設定</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- 主要內容區 -->
+    <main class="flex-1 w-full max-w-7xl mx-auto px-4 py-4 md:px-8 md:py-5 flex flex-col justify-center">
+        
+        <!-- ==================== 模式 1：NPO 禁食中（放大視覺衛教圖） ==================== -->
+        <section id="view-npo" class="w-full flex flex-col items-center text-center space-y-4 md:space-y-6">
+            <div class="space-y-1.5">
+                <h1 id="npo-main-title" class="text-4xl sm:text-5xl md:text-6xl font-black tracking-tight drop-shadow-md leading-tight">
+                    🚫 目前「禁食中 (NPO)」
+                </h1>
+                <p id="npo-sub-title" class="text-xl sm:text-2xl md:text-3xl font-bold text-yellow-200 tracking-wide">
+                    （請勿吃東西、請勿喝水、請勿自行服藥）
+                </p>
+            </div>
+
+            <div id="card-npo" class="w-full max-w-6xl bg-[#FFFDF0] text-gray-900 rounded-3xl p-5 md:p-8 shadow-2xl border-4 border-yellow-300 flex flex-col lg:flex-row items-center gap-6 md:gap-8 text-left relative">
+                <div id="visual-box-npo" class="w-full lg:w-96 shrink-0 bg-red-50 border-4 border-red-200 rounded-2xl p-4 flex items-center justify-center shadow-inner">
+                </div>
+
+                <div class="flex-1 space-y-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <span id="npo-card-header" class="inline-flex items-center gap-2 text-xl md:text-3xl font-black text-[#8B0000]">
+                            💬 護理師溫馨叮嚀：
+                        </span>
+                        <div class="flex items-center gap-2">
+                            <span id="npo-audio-source-badge" class="px-3 py-1 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-xs md:text-sm font-bold">
+                                🗣️ 系統語音朗讀
+                            </span>
+                            <span id="npo-speaking-tag" class="hidden px-3 py-1 rounded-full bg-red-600 text-white text-sm md:text-base font-bold animate-bounce">
+                                🔊 正在播放語音...
+                            </span>
+                        </div>
+                    </div>
+                    <p id="text-npo" class="text-2xl sm:text-3xl md:text-4xl font-bold leading-relaxed md:leading-snug text-gray-900">
+                        「伯伯／阿姨，您待會要做檢查／手術，現在開始不能吃東西、也不能喝水喔！如果覺得嘴巴很乾，請按呼叫鈴找護理師幫您濕潤嘴唇喔～」
+                    </p>
+                </div>
+            </div>
+        </section>
+
+        <!-- ==================== 模式 2：高危跌倒防護（放大視覺衛教圖） ==================== -->
+        <section id="view-fall" class="hidden w-full flex-col items-center text-center space-y-4 md:space-y-6">
+            <div class="space-y-1.5 text-gray-950">
+                <h1 id="fall-main-title" class="text-4xl sm:text-5xl md:text-6xl font-black tracking-tight leading-tight">
+                    ⚠️ 下床前，請先按呼叫鈴！
+                </h1>
+                <p id="fall-sub-title" class="text-xl sm:text-2xl md:text-3xl font-extrabold text-red-900 tracking-wide">
+                    （床欄已拉起保護，請勿自行翻越或單獨下床）
+                </p>
+            </div>
+
+            <div id="card-fall" class="w-full max-w-6xl bg-white text-gray-950 rounded-3xl p-5 md:p-8 shadow-2xl border-4 border-gray-900 flex flex-col lg:flex-row items-center gap-6 md:gap-8 text-left relative">
+                <div id="visual-box-fall" class="w-full lg:w-96 shrink-0 bg-amber-50 border-4 border-amber-300 rounded-2xl p-4 flex items-center justify-center shadow-inner">
+                </div>
+
+                <div class="flex-1 space-y-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <span id="fall-card-header" class="inline-flex items-center gap-2 text-xl md:text-3xl font-black text-[#B45F06]">
+                            💬 護理師溫馨叮嚀：
+                        </span>
+                        <div class="flex items-center gap-2">
+                            <span id="fall-audio-source-badge" class="px-3 py-1 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-xs md:text-sm font-bold">
+                                🗣️ 系統語音朗讀
+                            </span>
+                            <span id="fall-speaking-tag" class="hidden px-3 py-1 rounded-full bg-amber-600 text-white text-sm md:text-base font-bold animate-bounce">
+                                🔊 正在播放語音...
+                            </span>
+                        </div>
+                    </div>
+                    <p id="text-fall" class="text-2xl sm:text-3xl md:text-4xl font-bold leading-relaxed md:leading-snug text-gray-900">
+                        「阿公／阿嬤，想上廁所或拿東西時，先不要急著自己站起來！請先按右手邊的紅色呼叫鈴，等護理師過來陪您一起安全下床喔！」
+                    </p>
+                </div>
+            </div>
+        </section>
+
+        <!-- ==================== 模式 3：間歇式漸進起身三部曲 ==================== -->
+        <section id="view-rising" class="hidden w-full flex-col items-center text-center space-y-4 md:space-y-5">
+            <div>
+                <h1 id="rising-main-title" class="text-3xl sm:text-4xl md:text-5xl font-black tracking-tight text-white drop-shadow">
+                    🐢 漸進起身三部曲（預防頭暈・慢慢來最安全）
+                </h1>
+                <p id="rising-sub-title" class="text-base md:text-xl text-blue-100 font-bold mt-1">
+                    點擊下方任一步驟卡片，啟動 30 秒語音關懷倒數（邊關心頭暈狀況，講完剛好 30 秒！）
+                </p>
+            </div>
+
+            <div class="w-full grid grid-cols-1 lg:grid-cols-3 gap-4 md:gap-6 text-left">
+                <!-- 第一步 -->
+                <div id="step-card-1" onclick="startStepTimer(1)" class="cursor-pointer rounded-3xl p-4 md:p-5 bg-[#FFF9DB] text-gray-900 border-4 border-[#F59F00] shadow-xl hover:scale-[1.02] active:scale-95 transition flex flex-col justify-between">
+                    <div>
+                        <div class="flex items-center justify-between mb-2">
+                            <span id="step-1-badge" class="px-3 py-1 rounded-xl bg-[#F59F00] text-white font-black text-base md:text-lg">第一步：床上坐起</span>
+                            <span id="step-1-music-tag" class="hidden items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-600 text-white text-xs font-black">
+                                <span class="music-bar"></span>
+                                <span class="music-bar" style="animation-delay: 0.2s"></span>
+                                <span>🗣️ 關懷語音中</span>
+                            </span>
+                        </div>
+                        <div class="w-full h-44 bg-white/90 rounded-2xl border-2 border-amber-200 flex items-center justify-center my-2 p-2">
+                            <svg viewBox="0 0 220 110" class="h-full w-auto">
+                                <rect x="15" y="75" width="190" height="12" rx="4" fill="#92400E"/>
+                                <rect x="22" y="87" width="10" height="16" fill="#78350F"/>
+                                <rect x="188" y="87" width="10" height="16" fill="#78350F"/>
+                                <path d="M25 75 L45 25 L62 28 L45 75 Z" fill="#FDE68A" stroke="#D97706" stroke-width="2"/>
+                                <circle cx="72" cy="30" r="13" fill="#F59E0B"/>
+                                <path d="M62 45 Q55 68 75 73 L145 73" stroke="#B45F06" stroke-width="14" stroke-linecap="round" fill="none"/>
+                                <circle cx="170" cy="34" r="20" fill="#FEF3C7" stroke="#F59F00" stroke-width="3"/>
+                                <text x="170" y="39" text-anchor="middle" font-size="13" font-weight="900" fill="#92400E">30s</text>
+                            </svg>
+                        </div>
+                        <p id="step-1-desc" class="text-base md:text-lg font-bold text-gray-800 leading-snug">
+                            先搖高床頭或坐起靠著床頭休息一下，感覺沒有頭暈再進行下一步。
+                        </p>
+                        <div id="step-1-care-box" class="hidden mt-2 p-2.5 rounded-xl bg-amber-100/90 border border-amber-400 text-amber-950 text-sm md:text-base font-extrabold leading-snug"></div>
+                    </div>
+                    <div class="mt-3 pt-2.5 border-t-2 border-amber-300 flex items-center justify-between">
+                        <span id="step-1-hold" class="text-sm md:text-base font-extrabold text-amber-800">語音關懷等 30 秒</span>
+                        <button id="step-btn-1" class="px-3.5 py-2 rounded-2xl bg-[#F59F00] text-white font-black text-base md:text-lg shadow">
+                            🗣️ 點此開始 30秒關懷
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 第二步 -->
+                <div id="step-card-2" onclick="startStepTimer(2)" class="cursor-pointer rounded-3xl p-4 md:p-5 bg-[#E7F5FF] text-gray-900 border-4 border-[#1C7ED6] shadow-xl hover:scale-[1.02] active:scale-95 transition flex flex-col justify-between">
+                    <div>
+                        <div class="flex items-center justify-between mb-2">
+                            <span id="step-2-badge" class="px-3 py-1 rounded-xl bg-[#1C7ED6] text-white font-black text-base md:text-lg">第二步：坐於床緣</span>
+                            <span id="step-2-music-tag" class="hidden items-center gap-1 px-2.5 py-0.5 rounded-full bg-blue-600 text-white text-xs font-black">
+                                <span class="music-bar"></span>
+                                <span class="music-bar" style="animation-delay: 0.2s"></span>
+                                <span>🗣️ 關懷語音中</span>
+                            </span>
+                        </div>
+                        <div class="w-full h-44 bg-white/90 rounded-2xl border-2 border-blue-200 flex items-center justify-center my-2 p-2">
+                            <svg viewBox="0 0 220 110" class="h-full w-auto">
+                                <rect x="20" y="62" width="85" height="16" rx="4" fill="#1E40AF"/>
+                                <rect x="28" y="78" width="10" height="22" fill="#1E3A8A"/>
+                                <rect x="88" y="78" width="10" height="22" fill="#1E3A8A"/>
+                                <line x1="15" y1="100" x2="205" y2="100" stroke="#93C5FD" stroke-width="3"/>
+                                <circle cx="95" cy="24" r="13" fill="#1C7ED6"/>
+                                <path d="M95 39 L95 62 L122 62 L122 96" stroke="#1D4ED8" stroke-width="13" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+                                <line x1="118" y1="96" x2="136" y2="96" stroke="#1D4ED8" stroke-width="7" stroke-linecap="round"/>
+                                <circle cx="170" cy="34" r="20" fill="#DBEAFE" stroke="#1C7ED6" stroke-width="3"/>
+                                <text x="170" y="39" text-anchor="middle" font-size="13" font-weight="900" fill="#1E3A8A">30s</text>
+                            </svg>
+                        </div>
+                        <p id="step-2-desc" class="text-base md:text-lg font-bold text-gray-800 leading-snug">
+                            雙腳移到床邊踩地坐在床緣、雙腳踩穩地板，動動腳趾頭再等 30 秒。
+                        </p>
+                        <div id="step-2-care-box" class="hidden mt-2 p-2.5 rounded-xl bg-blue-100/90 border border-blue-400 text-blue-950 text-sm md:text-base font-extrabold leading-snug"></div>
+                    </div>
+                    <div class="mt-3 pt-2.5 border-t-2 border-blue-300 flex items-center justify-between">
+                        <span id="step-2-hold" class="text-sm md:text-base font-extrabold text-blue-800">語音關懷等 30 秒</span>
+                        <button id="step-btn-2" class="px-3.5 py-2 rounded-2xl bg-[#1C7ED6] text-white font-black text-base md:text-lg shadow">
+                            🗣️ 點此開始 30秒關懷
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 第三步 -->
+                <div id="step-card-3" onclick="startStepTimer(3)" class="cursor-pointer rounded-3xl p-4 md:p-5 bg-[#EBFBEE] text-gray-900 border-4 border-[#2B8A3E] shadow-xl hover:scale-[1.02] active:scale-95 transition flex flex-col justify-between">
+                    <div>
+                        <div class="flex items-center justify-between mb-2">
+                            <span id="step-3-badge" class="px-3 py-1 rounded-xl bg-[#2B8A3E] text-white font-black text-base md:text-lg">第三步：雙腳站立</span>
+                            <span id="step-3-music-tag" class="hidden items-center gap-1 px-2.5 py-0.5 rounded-full bg-green-700 text-white text-xs font-black">
+                                <span class="music-bar"></span>
+                                <span class="music-bar" style="animation-delay: 0.2s"></span>
+                                <span>🗣️ 關懷語音中</span>
+                            </span>
+                        </div>
+                        <div class="w-full h-44 bg-white/90 rounded-2xl border-2 border-green-200 flex items-center justify-center my-2 p-2">
+                            <svg viewBox="0 0 220 110" class="h-full w-auto">
+                                <rect x="20" y="68" width="60" height="14" rx="3" fill="#166534"/>
+                                <rect x="65" y="42" width="8" height="58" rx="3" fill="#15803D"/>
+                                <line x1="15" y1="100" x2="205" y2="100" stroke="#86EFAC" stroke-width="3"/>
+                                <circle cx="110" cy="20" r="12" fill="#2B8A3E"/>
+                                <line x1="110" y1="34" x2="110" y2="66" stroke="#166534" stroke-width="13" stroke-linecap="round"/>
+                                <path d="M106 42 L73 48" stroke="#2B8A3E" stroke-width="8" stroke-linecap="round"/>
+                                <line x1="105" y1="66" x2="102" y2="97" stroke="#166534" stroke-width="9" stroke-linecap="round"/>
+                                <line x1="115" y1="66" x2="120" y2="97" stroke="#166534" stroke-width="9" stroke-linecap="round"/>
+                                <circle cx="170" cy="34" r="20" fill="#DCFCE7" stroke="#2B8A3E" stroke-width="3"/>
+                                <text x="170" y="39" text-anchor="middle" font-size="13" font-weight="900" fill="#14532D">30s</text>
+                            </svg>
+                        </div>
+                        <p id="step-3-desc" class="text-base md:text-lg font-bold text-gray-800 leading-snug">
+                            扶穩床欄慢慢站起，站穩後先在原地等一下，完全不頭暈再開始走動！
+                        </p>
+                        <div id="step-3-care-box" class="hidden mt-2 p-2.5 rounded-xl bg-green-100/90 border border-green-400 text-green-950 text-sm md:text-base font-extrabold leading-snug"></div>
+                    </div>
+                    <div class="mt-3 pt-2.5 border-t-2 border-green-300 flex items-center justify-between">
+                        <span id="step-3-hold" class="text-sm md:text-base font-extrabold text-green-800">語音關懷等 30 秒</span>
+                        <button id="step-btn-3" class="px-3.5 py-2 rounded-2xl bg-[#2B8A3E] text-white font-black text-base md:text-lg shadow">
+                            🗣️ 點此開始 30秒關懷
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ==================== 模式 4：定時翻身擺位守護 (Q2H) ==================== -->
+        <section id="view-turning" class="hidden w-full flex-col items-center text-center space-y-3.5">
+            <div class="space-y-1">
+                <h1 id="turning-main-title" class="text-3xl sm:text-4xl md:text-5xl font-black tracking-tight text-white drop-shadow">
+                    🔄 定時翻身擺位守護（預防壓傷・定期翻身）
+                </h1>
+                <p id="turning-sub-title" class="text-base md:text-xl text-emerald-100 font-bold">
+                    請依指示協助長輩交替翻身，並於骨突處與雙腿間墊好減壓枕頭
+                </p>
+            </div>
+
+            <div class="w-full grid grid-cols-1 lg:grid-cols-3 gap-4 text-left">
+                <!-- 卡片 0：左側臥 -->
+                <div id="turn-card-left" onclick="selectTurningPosition('left')" class="cursor-pointer rounded-3xl p-4 bg-white text-gray-900 border-4 border-emerald-300 shadow-xl transition flex flex-col justify-between">
+                    <div>
+                        <div class="flex items-center justify-between gap-2 mb-2">
+                            <span id="turn-left-title" class="text-lg md:text-xl font-black text-emerald-950">⬅️ 左側臥（身體向左傾斜約 30°）</span>
+                            <span id="turn-left-status" class="px-2.5 py-1 rounded-full text-xs font-black bg-gray-200 text-gray-700 shrink-0">待輪替</span>
+                        </div>
+                        <div class="w-full h-28 bg-emerald-50/80 rounded-2xl border-2 border-emerald-200 flex items-center justify-center my-1.5 p-2">
+                            <svg viewBox="0 0 200 85" class="h-full w-auto">
+                                <rect x="15" y="65" width="170" height="10" rx="4" fill="#065F46"/>
+                                <polygon points="125,65 155,65 155,35" fill="#FBBF24" stroke="#D97706" stroke-width="2"/>
+                                <text x="148" y="58" font-size="9" font-weight="bold" fill="#78350F">背枕</text>
+                                <circle cx="52" cy="48" r="11" fill="#059669"/>
+                                <ellipse cx="95" cy="52" rx="32" ry="12" fill="#10B981"/>
+                                <rect x="115" y="45" width="22" height="10" rx="4" fill="#60A5FA"/>
+                                <text x="100" y="20" text-anchor="middle" font-size="12" font-weight="900" fill="#064E3B">⬅️ 朝左側傾斜 30°</text>
+                            </svg>
+                        </div>
+                        <ul id="turn-left-tips" class="text-sm md:text-[15px] font-bold text-gray-700 space-y-1 list-disc list-inside leading-snug">
+                            <li>背後放長枕支撐，維持約 30° 側躺不壓髖部</li>
+                            <li>雙膝與腳踝間夾枕頭，避免兩腿互相摩擦</li>
+                        </ul>
+                    </div>
+                    <div class="mt-2 pt-2 border-t border-gray-200">
+                        <span id="turn-left-footer" class="text-xs md:text-sm font-extrabold text-emerald-800">維持此姿勢，幫助減少身體受壓。</span>
+                    </div>
+                </div>
+
+                <!-- 卡片 1：平躺 -->
+                <div id="turn-card-supine" onclick="selectTurningPosition('supine')" class="cursor-pointer rounded-3xl p-4 bg-white text-gray-900 border-4 border-emerald-300 shadow-xl transition flex flex-col justify-between">
+                    <div>
+                        <div class="flex items-center justify-between gap-2 mb-2">
+                            <span id="turn-supine-title" class="text-lg md:text-xl font-black text-emerald-950">⬆️ 仰躺（床頭抬高不超過 30°）</span>
+                            <span id="turn-supine-status" class="px-2.5 py-1 rounded-full text-xs font-black bg-gray-200 text-gray-700 shrink-0">待輪替</span>
+                        </div>
+                        <div class="w-full h-28 bg-emerald-50/80 rounded-2xl border-2 border-emerald-200 flex items-center justify-center my-1.5 p-2">
+                            <svg viewBox="0 0 200 85" class="h-full w-auto">
+                                <rect x="15" y="65" width="170" height="10" rx="4" fill="#065F46"/>
+                                <rect x="25" y="54" width="25" height="10" rx="4" fill="#FBBF24"/>
+                                <circle cx="42" cy="44" r="10" fill="#059669"/>
+                                <line x1="54" y1="52" x2="115" y2="56" stroke="#10B981" stroke-width="12" stroke-linecap="round"/>
+                                <rect x="122" y="55" width="26" height="10" rx="4" fill="#60A5FA"/>
+                                <line x1="115" y1="56" x2="162" y2="50" stroke="#059669" stroke-width="9" stroke-linecap="round"/>
+                                <text x="155" y="38" text-anchor="middle" font-size="10" font-weight="900" fill="#1D4ED8">腳跟懸空!</text>
+                                <text x="100" y="20" text-anchor="middle" font-size="12" font-weight="900" fill="#064E3B">⬆️ 仰躺・小腿墊枕減壓</text>
+                            </svg>
+                        </div>
+                        <ul id="turn-supine-tips" class="text-sm md:text-[15px] font-bold text-gray-700 space-y-1 list-disc list-inside leading-snug">
+                            <li>床頭抬高不超過 30°，減少下滑與尾椎擠壓</li>
+                            <li>小腿下墊軟枕讓腳跟離開床面，避免壓迫</li>
+                        </ul>
+                    </div>
+                    <div class="mt-2 pt-2 border-t border-gray-200">
+                        <span id="turn-supine-footer" class="text-xs md:text-sm font-extrabold text-emerald-800">可依身體狀況調整床頭高度。</span>
+                    </div>
+                </div>
+
+                <!-- 卡片 2：右側臥 -->
+                <div id="turn-card-right" onclick="selectTurningPosition('right')" class="cursor-pointer rounded-3xl p-4 bg-white text-gray-900 border-4 border-emerald-300 shadow-xl transition flex flex-col justify-between">
+                    <div>
+                        <div class="flex items-center justify-between gap-2 mb-2">
+                            <span id="turn-right-title" class="text-lg md:text-xl font-black text-emerald-950">➡️ 右側臥（身體向右傾斜約 30°）</span>
+                            <span id="turn-right-status" class="px-2.5 py-1 rounded-full text-xs font-black bg-gray-200 text-gray-700 shrink-0">待輪替</span>
+                        </div>
+                        <div class="w-full h-28 bg-emerald-50/80 rounded-2xl border-2 border-emerald-200 flex items-center justify-center my-1.5 p-2">
+                            <svg viewBox="0 0 200 85" class="h-full w-auto">
+                                <rect x="15" y="65" width="170" height="10" rx="4" fill="#065F46"/>
+                                <polygon points="45,65 75,65 45,35" fill="#FBBF24" stroke="#D97706" stroke-width="2"/>
+                                <text x="52" y="58" font-size="9" font-weight="bold" fill="#78350F">背枕</text>
+                                <circle cx="148" cy="48" r="11" fill="#059669"/>
+                                <ellipse cx="105" cy="52" rx="32" ry="12" fill="#10B981"/>
+                                <rect x="63" y="45" width="22" height="10" rx="4" fill="#60A5FA"/>
+                                <text x="100" y="20" text-anchor="middle" font-size="12" font-weight="900" fill="#064E3B">➡️ 朝右側傾斜 30°</text>
+                            </svg>
+                        </div>
+                        <ul id="turn-right-tips" class="text-sm md:text-[15px] font-bold text-gray-700 space-y-1 list-disc list-inside leading-snug">
+                            <li>背後放長枕支撐，維持約 30° 側躺不壓髖部</li>
+                            <li>雙膝與腳踝間夾枕頭，避免兩腿互相摩擦</li>
+                        </ul>
+                    </div>
+                    <div class="mt-2 pt-2 border-t border-gray-200">
+                        <span id="turn-right-footer" class="text-xs md:text-sm font-extrabold text-emerald-800">適時更換姿勢，減少同一部位長時間受壓。</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 護理師溫馨叮嚀 ＋ 一鍵完成翻身輪替列 -->
+            <div id="card-turning" class="w-full bg-[#F3FFF9] text-gray-900 rounded-3xl p-4 md:p-5 shadow-2xl border-4 border-emerald-300 flex flex-col lg:flex-row items-center justify-between gap-4 text-left">
+                <div class="flex-1 space-y-1">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span id="turning-card-header" class="text-lg md:text-xl font-black text-[#0B6E4F]">💬 護理師翻身叮嚀：</span>
+                        <span id="turning-audio-source-badge" class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-300 text-xs font-bold">
+                            🗣️ 系統語音朗讀
+                        </span>
+                        <span id="turning-speaking-tag" class="hidden px-2.5 py-0.5 rounded-full bg-emerald-600 text-white text-xs font-bold animate-bounce">
+                            🔊 正在播放語音...
+                        </span>
+                    </div>
+                    <p id="text-turning" class="text-lg md:text-2xl font-bold text-gray-900 leading-snug">
+                        「阿公／阿嬤，我們現在幫您慢慢翻身換個姿勢，墊好枕頭減壓會更舒服喔！」
+                    </p>
+                </div>
+
+                <button id="btn-complete-turn" onclick="completeTurnAndAdvance()" class="w-full lg:w-auto shrink-0 px-6 py-4 rounded-2xl bg-[#0B6E4F] hover:bg-[#08533B] text-white font-black text-lg md:text-xl shadow-lg active:scale-95 transition border-2 border-emerald-200 flex items-center justify-center gap-2">
+                    <span>✅</span>
+                    <span id="btn-complete-turn-label">已協助翻身（切至下一姿勢）</span>
+                </button>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- 底部超大互動操作列 -->
+    <footer class="w-full px-4 py-4 md:px-8 md:py-5 bg-black/35 backdrop-blur-md border-t border-white/20">
+        <div class="max-w-6xl mx-auto grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <button id="btn-play-voice" onclick="triggerVoiceReminder()" class="w-full py-4 md:py-5 px-6 rounded-3xl bg-white text-gray-900 hover:bg-yellow-100 active:scale-95 transition shadow-2xl flex items-center justify-center gap-3 border-4 border-white/80">
+                <span class="text-3xl md:text-4xl">🔊</span>
+                <span id="btn-voice-label" class="text-2xl md:text-3xl font-black tracking-wide">點此播放語音提醒</span>
+            </button>
+
+            <button onclick="triggerNurseCall()" class="w-full py-4 md:py-5 px-6 rounded-3xl bg-red-600 text-white hover:bg-red-500 active:scale-95 transition shadow-2xl flex items-center justify-center gap-3 border-4 border-white">
+                <span class="text-3xl md:text-4xl">🔔</span>
+                <span id="btn-call-label" class="text-2xl md:text-3xl font-black tracking-wide">呼叫護理師協助</span>
+            </button>
+        </div>
+    </footer>
+
+    <audio id="custom-audio-player" class="hidden"></audio>
+
+    <!-- ==================== 彈窗 1：呼叫護理師確認畫面 ==================== -->
+    <div id="nurse-call-modal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white text-gray-900 rounded-3xl max-w-xl w-full p-8 text-center shadow-2xl border-8 border-red-600 space-y-6">
+            <div class="text-7xl animate-bounce">🔔</div>
+            <h2 id="call-modal-title" class="text-3xl md:text-5xl font-black text-red-700">已通知護理站！</h2>
+            <p id="call-modal-desc" class="text-xl md:text-2xl font-bold text-gray-700 leading-relaxed">
+                床號 <span id="modal-bed-num" class="text-red-600 font-black underline">08-1</span> 正在呼叫護理師。<br>
+                請您先在床上或原地休息，護理師馬上過來協助您！
+            </p>
+            <button id="call-modal-close-btn" onclick="closeNurseCallModal()" class="w-full py-4 rounded-2xl bg-gray-900 text-white text-2xl font-black hover:bg-gray-800 active:scale-95 transition">
+                我知道了（關閉提示）
+            </button>
+        </div>
+    </div>
+
+    <!-- ==================== 彈窗 2：定時提醒到達全螢幕提示 ==================== -->
+    <div id="scheduled-alert-modal" class="hidden fixed inset-0 z-50 bg-red-900/95 backdrop-blur-md flex items-center justify-center p-4">
+        <div class="bg-[#FFFDF0] text-gray-900 rounded-3xl max-w-3xl w-full p-8 md:p-10 text-center shadow-2xl border-8 border-yellow-400 space-y-6">
+            <div class="text-7xl">⏰</div>
+            <h2 id="sched-modal-title" class="text-3xl md:text-5xl font-black text-red-700">定時護理提醒時間到！</h2>
+            <p id="scheduled-alert-message" class="text-2xl md:text-3xl font-bold text-gray-900 leading-relaxed bg-yellow-100 p-6 rounded-2xl border-2 border-yellow-400">
+                提醒內容載入中...
+            </p>
+            <div id="sched-modal-turn-action" class="hidden pt-1">
+                <button id="sched-modal-turn-btn" onclick="completeTurnFromAlert()" class="w-full py-4 px-6 rounded-2xl bg-[#0B6E4F] text-white text-2xl font-black hover:bg-[#08533B] active:scale-95 transition shadow-lg">
+                    🔄 已完成翻身（自動切至下一姿勢並關閉）
+                </button>
+            </div>
+            <div id="sched-modal-normal-action" class="pt-1">
+                <button id="sched-modal-ok-btn" onclick="dismissScheduledAlert()" class="w-full py-4 px-6 rounded-2xl bg-green-700 text-white text-2xl font-black hover:bg-green-800 active:scale-95 transition shadow-lg">
+                    ✅ 我知道了（關閉提醒）
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== 彈窗 3：護理師後台設定面板 ==================== -->
+    <div id="nurse-settings-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 md:p-4 overflow-y-auto">
+        <div class="bg-white text-gray-900 rounded-3xl max-w-3xl w-full p-5 md:p-8 shadow-2xl space-y-5 my-auto max-h-[92vh] overflow-y-auto">
+            <div class="flex items-center justify-between border-b pb-3">
+                <div class="flex items-center gap-2">
+                    <span class="text-3xl">👩‍⚕️</span>
+                    <h2 class="text-xl md:text-3xl font-black text-gray-900">護理師床邊設定、圖片與多語音管理</h2>
+                </div>
+                <button onclick="closeNurseModal()" class="p-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-600 font-bold text-xl">✕</button>
+            </div>
+
+            <!-- 1. 切換四大護理提醒模式 + 床號 -->
+            <div class="space-y-2">
+                <div class="flex items-center justify-between">
+                    <label class="text-base font-extrabold text-gray-800">1. 選擇床邊模式與床號：</label>
+                    <div class="flex items-center gap-2">
+                        <span class="text-sm font-bold text-gray-600">床號：</span>
+                        <input type="text" id="input-bed-number" value="08-1" class="w-24 px-2 py-1 rounded-xl border-2 border-gray-300 font-black text-lg text-center bg-white focus:border-blue-600 focus:outline-none">
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <button type="button" onclick="selectModeInSettings('npo')" id="set-btn-npo" class="p-3 rounded-2xl border-2 font-black text-base md:text-lg transition flex flex-col items-center gap-0.5">
+                        <span>🚫 NPO 禁食中</span>
+                        <span class="text-xs font-normal opacity-80">紅底高警示</span>
+                    </button>
+                    <button type="button" onclick="selectModeInSettings('fall')" id="set-btn-fall" class="p-3 rounded-2xl border-2 font-black text-base md:text-lg transition flex flex-col items-center gap-0.5">
+                        <span>⚠️ 高危跌倒防護</span>
+                        <span class="text-xs font-normal opacity-80">橘黃防跌警示</span>
+                    </button>
+                    <button type="button" onclick="selectModeInSettings('rising')" id="set-btn-rising" class="p-3 rounded-2xl border-2 font-black text-base md:text-lg transition flex flex-col items-center gap-0.5">
+                        <span>🐢 漸進起身三部曲</span>
+                        <span class="text-xs font-normal opacity-80">30秒語音關懷</span>
+                    </button>
+                    <button type="button" onclick="selectModeInSettings('turning')" id="set-btn-turning" class="p-3 rounded-2xl border-2 font-black text-base md:text-lg transition flex flex-col items-center gap-0.5">
+                        <span>🔄 翻身擺位守護</span>
+                        <span class="text-xs font-normal opacity-80">輪替減壓</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- 翻身擺位專屬設定區塊 -->
+            <div id="turning-specific-settings" class="hidden bg-emerald-50 p-4 rounded-2xl border-2 border-emerald-300 space-y-3">
+                <label class="block text-sm font-black text-emerald-950">🔄 翻身擺位臨床設定（初始姿勢與禁忌側鎖定）：</label>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <span class="block text-xs font-bold text-gray-700 mb-1">設定目前起始姿勢：</span>
+                        <select id="input-turn-initial-pos" class="w-full px-3 py-2 rounded-xl border border-emerald-400 font-bold text-sm bg-white">
+                            <option value="left">⬅️ 左側臥 (30°斜躺)</option>
+                            <option value="supine">⬆️ 平躺 (床頭微抬30°)</option>
+                            <option value="right">➡️ 右側臥 (30°斜躺)</option>
+                        </select>
+                    </div>
+                    <div>
+                        <span class="block text-xs font-bold text-gray-700 mb-1">🚫 醫囑禁忌姿勢鎖定（患側不可壓迫）：</span>
+                        <div class="flex flex-wrap gap-3 pt-1">
+                            <label class="inline-flex items-center gap-1 text-xs font-bold text-red-700 cursor-pointer">
+                                <input type="checkbox" id="lock-turn-left" class="accent-red-600 w-4 h-4"> 禁左側臥
+                            </label>
+                            <label class="inline-flex items-center gap-1 text-xs font-bold text-red-700 cursor-pointer">
+                                <input type="checkbox" id="lock-turn-supine" class="accent-red-600 w-4 h-4"> 禁平躺
+                            </label>
+                            <label class="inline-flex items-center gap-1 text-xs font-bold text-red-700 cursor-pointer">
+                                <input type="checkbox" id="lock-turn-right" class="accent-red-600 w-4 h-4"> 禁右側臥
+                            </label>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 自訂衛教圖片上傳區 -->
+            <div id="custom-image-settings-box" class="bg-purple-50/80 p-3.5 rounded-2xl border border-purple-200 flex flex-wrap items-center justify-between gap-3">
+                <div class="space-y-0.5">
+                    <span class="text-sm font-black text-purple-950 block">🖼️ 畫面視覺圖片（預設顯示放大版高清衛教插圖）：</span>
+                    <span id="custom-image-status" class="text-xs font-bold text-purple-700">目前使用：系統內建高清護理衛教插圖</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <label class="cursor-pointer px-3 py-1.5 rounded-xl bg-purple-700 text-white text-xs font-black hover:bg-purple-800 transition shadow">
+                        📷 上傳自訂照片/圖卡
+                        <input type="file" accept="image/*" onchange="handleCustomImageUpload(event)" class="hidden">
+                    </label>
+                    <button type="button" onclick="resetCustomImage()" class="px-2.5 py-1.5 rounded-xl bg-white border border-purple-300 text-purple-900 text-xs font-bold hover:bg-purple-100">
+                        恢復內建插圖
+                    </button>
+                </div>
+            </div>
+
+            <!-- 2. 語言分頁與「可直接修改播報文字」 -->
+            <div class="bg-amber-50/80 p-4 rounded-2xl border-2 border-amber-300 space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <label class="text-base font-black text-gray-900">2. 選擇要設定的語言（各語言獨立儲存內容與音檔）：</label>
+                    <div class="flex items-center bg-white rounded-xl p-1 border border-amber-300 shadow-sm">
+                        <button type="button" onclick="switchSettingsLang('zh')" id="set-lang-zh" class="px-3 py-1 rounded-lg text-sm font-black bg-blue-600 text-white">🇹🇼 國語</button>
+                        <button type="button" onclick="switchSettingsLang('nan')" id="set-lang-nan" class="px-3 py-1 rounded-lg text-sm font-black text-gray-700 hover:bg-gray-100">🇹🇼 台語</button>
+                        <button type="button" onclick="switchSettingsLang('id')" id="set-lang-id" class="px-3 py-1 rounded-lg text-sm font-black text-gray-700 hover:bg-gray-100">🇮🇩 印尼語</button>
+                        <button type="button" onclick="switchSettingsLang('en')" id="set-lang-en" class="px-3 py-1 rounded-lg text-sm font-black text-gray-700 hover:bg-gray-100">🇺🇸 英語</button>
+                    </div>
+                </div>
+
+                <div>
+                    <div class="flex items-center justify-between mb-1">
+                        <label id="label-custom-text" class="block text-sm font-extrabold text-gray-800">
+                            ✏️ 畫面顯示與語音播報內容（可直接修改）：
+                        </label>
+                        <button type="button" onclick="resetCurrentModeTextToLangDefault()" class="text-xs text-blue-700 font-bold hover:underline">
+                            ↻ 恢復此語言預設台詞
+                        </button>
+                    </div>
+                    <textarea id="input-custom-text" rows="3" oninput="syncTempTextInput()" class="w-full p-3 rounded-xl border-2 border-gray-300 bg-white text-base md:text-lg font-bold text-gray-900 focus:border-blue-600 focus:outline-none shadow-inner" placeholder="請輸入要顯示在螢幕上的大字叮嚀..."></textarea>
+                </div>
+
+                <!-- 語音切換（上傳多音檔庫 ＋ 指定此語言要播哪一個音檔） -->
+                <div class="pt-2 border-t border-amber-200 space-y-2.5">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <label id="label-audio-mapping" class="text-sm font-extrabold text-gray-900">
+                            🎙️ 語音切換（選擇【國語】要播放的音檔）：
+                        </label>
+                        <label class="cursor-pointer px-3 py-1.5 rounded-xl bg-blue-600 text-white text-xs md:text-sm font-black hover:bg-blue-700 transition shadow inline-flex items-center gap-1">
+                            <span>➕ 上傳新錄音檔（可多選）</span>
+                            <input type="file" id="input-audio-library" accept="audio/*" multiple onchange="handleMultiAudioUpload(event)" class="hidden">
+                        </label>
+                    </div>
+
+                    <select id="select-assigned-audio" onchange="assignAudioToCurrentLangMode()" class="w-full px-3 py-2.5 rounded-xl border-2 border-blue-400 font-bold text-sm md:text-base bg-white text-gray-900 focus:outline-none">
+                        <option value="tts">🤖 使用系統語音合成朗讀上方文字（預設）</option>
+                    </select>
+
+                    <!-- 漸進起身三部曲：各步驟獨立錄音綁定 -->
+                    <div id="sub-audio-rising-box" class="hidden mt-2 p-3 rounded-xl bg-white/90 border border-blue-200 space-y-2">
+                        <div class="text-xs font-black text-blue-950">🐢 漸進起身三部曲 — 各步驟專屬錄音（未指定則自動使用系統關懷語音）：</div>
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                            <div>
+                                <span class="block text-[11px] font-bold text-gray-700 mb-0.5">第 1 步（床上坐起）</span>
+                                <select id="sub-audio-rising-1" onchange="assignSubAudio('rising', '1', this.value)" class="w-full px-2 py-1.5 rounded-lg border border-gray-300 text-xs font-bold bg-white">
+                                    <option value="tts">🤖 系統關懷語音</option>
+                                </select>
+                            </div>
+                            <div>
+                                <span class="block text-[11px] font-bold text-gray-700 mb-0.5">第 2 步（坐於床緣）</span>
+                                <select id="sub-audio-rising-2" onchange="assignSubAudio('rising', '2', this.value)" class="w-full px-2 py-1.5 rounded-lg border border-gray-300 text-xs font-bold bg-white">
+                                    <option value="tts">🤖 系統關懷語音</option>
+                                </select>
+                            </div>
+                            <div>
+                                <span class="block text-[11px] font-bold text-gray-700 mb-0.5">第 3 步（雙腳站立）</span>
+                                <select id="sub-audio-rising-3" onchange="assignSubAudio('rising', '3', this.value)" class="w-full px-2 py-1.5 rounded-lg border border-gray-300 text-xs font-bold bg-white">
+                                    <option value="tts">🤖 系統關懷語音</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 翻身擺位守護：各姿勢獨立錄音綁定 -->
+                    <div id="sub-audio-turning-box" class="hidden mt-2 p-3 rounded-xl bg-white/90 border border-emerald-300 space-y-2">
+                        <div class="text-xs font-black text-emerald-950">🔄 翻身擺位守護 — 各姿勢專屬錄音（點選圖卡或切換姿勢時播放）：</div>
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                            <div>
+                                <span class="block text-[11px] font-bold text-gray-700 mb-0.5">⬅️ 左側臥 (30°)</span>
+                                <select id="sub-audio-turning-left" onchange="assignSubAudio('turning', 'left', this.value)" class="w-full px-2 py-1.5 rounded-lg border border-gray-300 text-xs font-bold bg-white">
+                                    <option value="tts">🤖 系統姿勢語音</option>
+                                </select>
+                            </div>
+                            <div>
+                                <span class="block text-[11px] font-bold text-gray-700 mb-0.5">⬆️ 平躺 (≤30°)</span>
+                                <select id="sub-audio-turning-supine" onchange="assignSubAudio('turning', 'supine', this.value)" class="w-full px-2 py-1.5 rounded-lg border border-gray-300 text-xs font-bold bg-white">
+                                    <option value="tts">🤖 系統姿勢語音</option>
+                                </select>
+                            </div>
+                            <div>
+                                <span class="block text-[11px] font-bold text-gray-700 mb-0.5">➡️ 右側臥 (30°)</span>
+                                <select id="sub-audio-turning-right" onchange="assignSubAudio('turning', 'right', this.value)" class="w-full px-2 py-1.5 rounded-lg border border-gray-300 text-xs font-bold bg-white">
+                                    <option value="tts">🤖 系統姿勢語音</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 可收合的音檔庫管理欄 -->
+                    <div class="mt-2 border border-amber-300 rounded-xl bg-white overflow-hidden shadow-sm">
+                        <button type="button" onclick="toggleAudioManager()" class="w-full px-3.5 py-2.5 bg-amber-100/70 hover:bg-amber-100 flex items-center justify-between text-left transition">
+                            <span class="text-xs md:text-sm font-black text-amber-950 flex items-center gap-2">
+                                <span>📂 音檔庫管理欄</span>
+                                <span id="audio-lib-count" class="px-2 py-0.5 rounded-full bg-amber-600 text-white text-[11px] font-bold">共 0 個音檔</span>
+                            </span>
+                            <span id="audio-manager-arrow" class="text-xs font-extrabold text-amber-900">▼ 展開管理</span>
+                        </button>
+                        <div id="audio-manager-panel" class="hidden divide-y divide-gray-100 max-h-56 overflow-y-auto bg-white"></div>
+                    </div>
+
+                    <div id="tts-options-box" class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                        <div>
+                            <span class="block text-xs font-bold text-gray-600 mb-1">系統語音聲線（未選自訂音檔時使用）：</span>
+                            <select id="input-voice-select" class="w-full px-2.5 py-1.5 rounded-lg border border-gray-300 text-xs font-bold bg-white">
+                                <option value="">✨ 系統自動推薦聲線</option>
+                            </select>
+                        </div>
+                        <div>
+                            <span class="block text-xs font-bold text-gray-600 mb-1">系統朗讀語速：<span id="rate-display" class="text-blue-700">0.85x</span></span>
+                            <input type="range" id="input-speech-rate" min="0.6" max="1.2" step="0.05" value="0.85" oninput="document.getElementById('rate-display').textContent = this.value + 'x'" class="w-full accent-blue-600 mt-1">
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 3. 智慧時間排程與循環提醒設定 -->
+            <div class="bg-blue-50 p-4 rounded-2xl border border-blue-200 space-y-3">
+                <div class="flex items-center justify-between">
+                    <label class="text-base font-black text-blue-900 flex items-center gap-2">
+                        <span>⏰ 3. 智慧時間排程與循環提醒設定</span>
+                    </label>
+                    <label class="inline-flex items-center cursor-pointer">
+                        <input type="checkbox" id="toggle-schedule" class="sr-only peer">
+                        <div class="w-11 h-6 bg-gray-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all relative peer-checked:bg-blue-600"></div>
+                        <span class="ml-2 text-sm font-bold text-blue-900">啟用定時</span>
+                    </label>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-2">
+                    <label class="flex items-center gap-2 p-2.5 rounded-xl bg-white border border-blue-200 cursor-pointer hover:bg-blue-100/50">
+                        <input type="radio" name="schedule-type" value="once" checked onchange="updateScheduleTypeUI()" class="accent-blue-600 w-4 h-4">
+                        <span class="text-xs md:text-sm font-bold text-gray-800">僅指定時間提醒一次</span>
+                    </label>
+                    <label class="flex items-center gap-2 p-2.5 rounded-xl bg-white border border-blue-200 cursor-pointer hover:bg-blue-100/50">
+                        <input type="radio" name="schedule-type" value="interval" onchange="updateScheduleTypeUI()" class="accent-blue-600 w-4 h-4">
+                        <span class="text-xs md:text-sm font-bold text-gray-800">立即開始固定間隔循環</span>
+                    </label>
+                    <label class="flex items-center gap-2 p-2.5 rounded-xl bg-white border-2 border-blue-500 cursor-pointer hover:bg-blue-100/50">
+                        <input type="radio" name="schedule-type" value="time_then_interval" onchange="updateScheduleTypeUI()" class="accent-blue-600 w-4 h-4">
+                        <span class="text-xs md:text-sm font-black text-blue-900">指定時間後接續循環</span>
+                    </label>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                    <div id="sched-time-box">
+                        <span class="block text-xs font-bold text-gray-700 mb-1">指定啟動時間（例如禁食或翻身起始時間）：</span>
+                        <input type="time" id="input-schedule-time" class="w-full px-3 py-2 rounded-xl border border-gray-300 font-bold text-lg bg-white">
+                    </div>
+                    <div id="sched-interval-box" class="opacity-50">
+                        <span class="block text-xs font-bold text-gray-700 mb-1">循環間隔時間（每幾分鐘提醒一次）：</span>
+                        <div class="flex items-center gap-2">
+                            <input type="number" id="input-schedule-interval" min="1" max="720" value="120" class="w-24 px-3 py-2 rounded-xl border border-gray-300 font-black text-lg text-center bg-white">
+                            <span class="text-sm font-bold text-gray-700">分鐘一次</span>
+                            <select onchange="if(this.value) document.getElementById('input-schedule-interval').value = this.value" class="px-2 py-2 rounded-xl border border-gray-300 text-xs font-bold bg-white">
+                                <option value="">快速選擇</option>
+                                <option value="15">15分</option>
+                                <option value="30">30分</option>
+                                <option value="60">1小時</option>
+                                <option value="120">2小時</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 底部儲存與測試按鈕 -->
+            <div class="flex flex-wrap items-center justify-end gap-3 pt-2">
+                <button type="button" onclick="testVoiceFromSettings()" class="px-5 py-3 rounded-2xl bg-amber-100 text-amber-900 font-black hover:bg-amber-200 transition">
+                    🔊 試聽目前語言與音檔
+                </button>
+                <button type="button" onclick="saveNurseSettings()" class="px-6 py-3 rounded-2xl bg-blue-700 text-white font-black text-lg hover:bg-blue-800 shadow-lg transition">
+                    💾 儲存並套用到床邊畫面
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const BUILTIN_SVGS = {
+            npo: `
+                <svg viewBox="0 0 280 210" class="w-full max-h-72 h-auto">
+                    <rect x="6" y="6" width="268" height="198" rx="20" fill="#FEF2F2" stroke="#FCA5A5" stroke-width="3"/>
+                    <path d="M48 112 Q70 140 92 112 Z" fill="#F59E0B" stroke="#B45F06" stroke-width="2.5"/>
+                    <rect x="44" y="106" width="52" height="6" rx="3" fill="#D97706"/>
+                    <line x1="50" y1="92" x2="88" y2="100" stroke="#78350F" stroke-width="3.5" stroke-linecap="round"/>
+                    <polygon points="122,86 156,86 150,130 128,130" fill="#BAE6FD" stroke="#0284C7" stroke-width="2.5"/>
+                    <path d="M125 102 L153 102 L150 130 L128 130 Z" fill="#38BDF8"/>
+                    <rect x="184" y="98" width="38" height="18" rx="9" transform="rotate(-25 203 107)" fill="#F43F5E" stroke="#9F1239" stroke-width="2.5"/>
+                    <circle cx="140" cy="105" r="76" fill="none" stroke="#DC2626" stroke-width="11" opacity="0.9"/>
+                    <line x1="86" y1="51" x2="194" y2="159" stroke="#DC2626" stroke-width="11" stroke-linecap="round" opacity="0.9"/>
+                    <text x="140" y="192" text-anchor="middle" font-size="16" font-weight="900" fill="#991B1B">禁食・禁水・禁自行服藥</text>
+                </svg>
+            `,
+            fall: `
+                <svg viewBox="0 0 280 210" class="w-full max-h-72 h-auto">
+                    <rect x="6" y="6" width="268" height="198" rx="20" fill="#FFFBEB" stroke="#FCD34D" stroke-width="3"/>
+                    <rect x="24" y="130" width="130" height="15" rx="4" fill="#78350F"/>
+                    <rect x="30" y="145" width="11" height="24" fill="#451A03"/>
+                    <rect x="138" y="145" width="11" height="24" fill="#451A03"/>
+                    <rect x="35" y="94" width="104" height="34" rx="6" fill="none" stroke="#D97706" stroke-width="4.5"/>
+                    <line x1="61" y1="94" x2="61" y2="128" stroke="#D97706" stroke-width="3.5"/>
+                    <line x1="87" y1="94" x2="87" y2="128" stroke="#D97706" stroke-width="3.5"/>
+                    <line x1="113" y1="94" x2="113" y2="128" stroke="#D97706" stroke-width="3.5"/>
+                    <circle cx="54" cy="80" r="12" fill="#F59E0B"/>
+                    <circle cx="212" cy="104" r="40" fill="#FEE2E2" stroke="#DC2626" stroke-width="4.5"/>
+                    <circle cx="212" cy="104" r="27" fill="#DC2626"/>
+                    <text x="212" y="111" text-anchor="middle" font-size="20" font-weight="900" fill="#FFFFFF">🔔</text>
+                    <text x="212" y="160" text-anchor="middle" font-size="13" font-weight="900" fill="#B91C1C">先按呼叫鈴</text>
+                    <text x="140" y="192" text-anchor="middle" font-size="16" font-weight="900" fill="#92400E">床欄已升起・勿自行下床</text>
+                </svg>
+            `
+        };
+
+        const LANG_NAMES = { zh: '國語', nan: '台語', id: '印尼語', en: '英語' };
+        const TURN_ORDER = ['left', 'supine', 'right'];
+
+        const I18N = {
+            zh: {
+                bedLabel: "床號",
+                sysTitle: "床邊智慧護理守護系統",
+                settingsBtn: "護理師設定",
+                speakingTag: "🔊 正在播放語音...",
+                cardHeader: "💬 護理師溫馨叮嚀：",
+                ttsBadge: "🗣️ 系統國語朗讀",
+                customAudioBadgePrefix: "🎵 已綁定錄音：",
+                modes: {
+                    npo: {
+                        pill: "【 NPO 禁食中 】",
+                        title: "🚫 目前「禁食中 (NPO)」",
+                        sub: "（請勿吃東西、請勿喝水、請勿自行服藥）",
+                        voiceBtn: "點此播放禁食提醒語音",
+                        callBtn: "呼叫護理師協助",
+                        defaultText: "伯伯／阿姨，您待會要做檢查／手術，現在開始不能吃東西、也不能喝水喔！如果覺得嘴巴很乾，請按呼叫鈴找護理師幫您濕潤嘴唇喔～"
+                    },
+                    fall: {
+                        pill: "【 高危跌倒防護 】",
+                        title: "⚠️ 下床前，請先按呼叫鈴！",
+                        sub: "（床欄已拉起保護，請勿自行翻越或單獨下床）",
+                        voiceBtn: "點此播放防跌語音",
+                        callBtn: "下床前按此呼叫護理師",
+                        defaultText: "阿公／阿嬤，想上廁所或拿東西時，先不要急著自己站起來！請先按右手邊的紅色呼叫鈴，等護理師過來陪您一起安全下床喔！"
+                    },
+                    rising: {
+                        pill: "【 間歇式漸進起身 】",
+                        title: "🐢 漸進起身三部曲（預防頭暈・慢慢來最安全）",
+                        sub: "點擊下方任一步驟卡片，啟動 30 秒語音關懷倒數（邊關心頭暈狀況，講完剛好 30 秒！）",
+                        voiceBtn: "點此播放起身引導語音",
+                        callBtn: "感覺頭暈請立即按此呼叫",
+                        defaultText: "漸進起身三部曲，慢慢來最安全！第一步先在床上坐起停留30秒；第二步雙腳踩地坐在床緣停留30秒；第三步扶穩床欄站立停留30秒，完全不頭暈再開始走動喔！",
+                        steps: [
+                            { badge: "第一步：床上坐起", desc: "先搖高床頭或坐起靠著床頭休息一下，感覺沒有頭暈再進行下一步。", hold: "語音關懷等 30 秒", btnStart: "🗣️ 點此開始 30秒關懷", btnDone: "✅ 30秒完成！可進行下一步",
+                              careScripts: [
+                                  { sec: 30, text: "第一步，請先在床上慢慢坐起來，背靠好休息，不用急喔，我們先等三十秒。" },
+                                  { sec: 20, text: "深呼吸一下，感覺看看你現在頭還會暈嗎？眼睛平視前方，我們再休息一下下。" },
+                                  { sec: 10, text: "剩最後十秒囉！如果覺得頭很清楚、不會暈眩，等一下就可以準備進行第二步了。" }
+                              ],
+                              endVoice: "三十秒時間到了！如果你現在頭不會暈，我們就可以進行下一步囉！" },
+                            { badge: "第二步：坐於床緣", desc: "雙腳移到床邊踩地坐在床緣、雙腳踩穩地板，動動腳趾頭再等 30 秒。", hold: "語音關懷等 30 秒", btnStart: "🗣️ 點此開始 30秒關懷", btnDone: "✅ 30秒完成！可進行下一步",
+                              careScripts: [
+                                  { sec: 30, text: "第二步，請慢慢移到床邊坐好，雙腳平平踩穩地板，我們再停留三十秒。" },
+                                  { sec: 20, text: "輕輕動一動腳趾頭幫助血液循環，問問自己，你現在頭還會暈嗎？" },
+                                  { sec: 10, text: "還有最後十秒鐘，確定雙腳很有力氣、身體也很穩，我們再準備慢慢站起來。" }
+                              ],
+                              endVoice: "三十秒時間到了！如果完全不暈，我們就可以準備進行第三步、慢慢站起來囉！" },
+                            { badge: "第三步：雙腳站立", desc: "扶穩床欄慢慢站起，站穩後先在原地等一下，完全不頭暈再開始走動！", hold: "語音關懷等 30 秒", btnStart: "🗣️ 點此開始 30秒關懷", btnDone: "✅ 30秒完成！不暈再走動",
+                              careScripts: [
+                                  { sec: 30, text: "第三步，雙手扶穩床欄慢慢站起來，先在原地站好三十秒，不要急著往前走喔。" },
+                                  { sec: 20, text: "站起來之後，感覺看看眼前有沒有黑黑的、你現在頭還會暈嗎？扶穩了慢慢呼吸。" },
+                                  { sec: 10, text: "最後十秒囉！如果站得很穩、完全不頭暈，等一下就可以安心慢慢走動了。" }
+                              ],
+                              endVoice: "三十秒時間到了！如果不暈了，我們就可以慢慢開始走動囉！" }
+                        ]
+                    },
+                    turning: {
+                        pill: "【 定時翻身擺位 】",
+                        title: "🔄 定時翻身擺位守護（預防壓傷・定期翻身）",
+                        sub: "請依指示協助長輩交替翻身，並於骨突處與雙腿間墊好減壓枕頭",
+                        voiceBtn: "點此播放翻身提醒語音",
+                        callBtn: "呼叫護理師協助翻身",
+                        cardHeader: "💬 護理師翻身叮嚀：",
+                        completeBtn: "已協助翻身（切至下一姿勢）",
+                        defaultText: "阿公／阿嬤，我們現在幫您慢慢翻身換個姿勢，墊好枕頭減壓會更舒服喔！",
+                        statusCurrent: "✅ 目前姿勢",
+                        statusNext: "🔜 下一輪建議",
+                        statusStandby: "待輪替",
+                        statusLocked: "🚫 醫囑禁止此側",
+                        positions: {
+                            left: {
+                                title: "⬅️ 左側臥（身體向左傾斜約 30°）",
+                                tips: ["背後放長枕支撐，維持約 30° 側躺不壓髖部", "雙膝與腳踝間夾枕頭，避免兩腿互相摩擦"],
+                                footer: "維持此姿勢，幫助減少身體受壓。",
+                                switchVoice: "已為您切換為左側臥，請記得在背後放長枕支撐、雙腿間夾枕頭喔！"
+                            },
+                            supine: {
+                                title: "⬆️ 仰躺（床頭抬高不超過 30°）",
+                                tips: ["床頭抬高不超過 30°，減少下滑與尾椎擠壓", "小腿下墊軟枕讓腳跟離開床面，避免壓迫"],
+                                footer: "可依身體狀況調整床頭高度。",
+                                switchVoice: "已為您切換為仰躺姿勢，請在小腿下方放軟枕，讓腳跟離開床面減壓喔！"
+                            },
+                            right: {
+                                title: "➡️ 右側臥（身體向右傾斜約 30°）",
+                                tips: ["背後放長枕支撐，維持約 30° 側躺不壓髖部", "雙膝與腳踝間夾枕頭，避免兩腿互相摩擦"],
+                                footer: "適時更換姿勢，減少同一部位長時間受壓。",
+                                switchVoice: "已為您切換為右側臥，請記得在背後放長枕支撐、雙腿間夾枕頭喔！"
+                            }
+                        }
+                    }
+                },
+                callModal: {
+                    title: "已通知護理站！",
+                    descPrefix: "床號 ",
+                    descSuffix: " 正在呼叫護理師。請您先在床上或原地休息，護理師馬上過來協助您！",
+                    closeBtn: "我知道了（關閉提示）",
+                    voice: "已為您呼叫護理師，請先在床上休息，護理師馬上過來協助您！"
+                },
+                schedModal: {
+                    title: "定時護理提醒時間到！",
+                    turnCompleteBtn: "🔄 已完成翻身（自動切至下一姿勢並關閉）",
+                    normalOkBtn: "✅ 我知道了（關閉提醒）"
+                }
+            },
+            nan: {
+                bedLabel: "床號",
+                sysTitle: "床邊智慧護理守護系統（台語版）",
+                settingsBtn: "護理師設定",
+                speakingTag: "🔊 正在講台語提醒...",
+                cardHeader: "💬 護理師親切叮嚀：",
+                ttsBadge: "🗣️ 系統台語朗讀",
+                customAudioBadgePrefix: "🎵 已綁定台語錄音：",
+                modes: {
+                    npo: {
+                        pill: "【 NPO 禁食中 】",
+                        title: "🚫 這馬「禁食中 (NPO)」",
+                        sub: "（袂當食物件、袂當啉水、嘛袂當家己食藥仔）",
+                        voiceBtn: "揤遮聽台語禁食提醒",
+                        callBtn: "揤鈴叫護理師來鬥相共",
+                        defaultText: "阿公／阿嬤，你等咧欲做檢查／手術，這馬開始袂當食物件、嘛袂使啉水喔！若感覺喙足焦的，請揤一下叫鈴仔揣護理師共你澹潤喙脣喔～"
+                    },
+                    fall: {
+                        pill: "【 防跌倒注意 】",
+                        title: "⚠️ 欲落床進前，請先揤鈴仔！",
+                        sub: "（床欄已經搝起來保護，千萬毋通家己翻過抑是家己落床）",
+                        voiceBtn: "揤遮聽台語防跌提醒",
+                        callBtn: "落床進前先揤遮叫護理師",
+                        defaultText: "阿公／阿嬤，想欲上便所抑是提物件的時，先莫急著家己徛起來！請先揤正手爿的紅色呼叫鈴，等護理師過來陪你做伙安全落床喔！"
+                    },
+                    rising: {
+                        pill: "【 慢慢仔起床三步驟 】",
+                        title: "🐢 起床三步驟（預防頭眩・慢慢來上安全）",
+                        sub: "揤下跤任何一步，開始語音關懷算 30 秒（邊關心頭眩無，講完拄好 30 秒！）",
+                        voiceBtn: "揤遮聽台語起床引導",
+                        callBtn: "感覺頭眩請隨揤遮叫人",
+                        defaultText: "漸漸進起身三部曲，慢慢仔來上安全！第一步先佇眠床頂坐起停留三十秒；第二步雙跤踏地坐佇眠床邊停留三十秒；第三步扶穩床欄站停留三十秒，完全無頭殼楞才開始行踏喔！",
+                        steps: [
+                            { badge: "第一步：床上坐起來", desc: "先將床頭搖懸抑是坐起來靠咧歇睏一下，感覺無頭眩才做下一步。", hold: "語音關懷等 30 秒", btnStart: "🗣️ 揤遮開始 30秒關懷", btnDone: "✅ 30秒到了！會當做下一步",
+                              careScripts: [
+                                  { sec: 30, text: "第一步，請先佇眠床頂沓沓仔坐起來，背靠好歇睏，毋免趕喔，阮先等三十秒。" },
+                                  { sec: 20, text: "欶一下，感覺看覓影你這馬頭猶會楞無？目睭平視頭前，咱閣來歇睏一下喔。" },
+                                  { sec: 10, text: "賰最後十秒囉！若感覺頭殼足清楚的、袂烏暗眩，等咧就會當準備進行第二步矣。" }
+                              ],
+                              endVoice: "三十秒時間到矣！你這馬頭袂楞，咱就會當進行後一步囉！" },
+                            { badge: "第二步：坐佇床邊", desc: "雙跤移到床邊踏穩塗跤，坐佇床邊動動跤指頭仔，閣等 30 秒。", hold: "語音關懷等 30 秒", btnStart: "🗣️ 揤遮開始 30秒關懷", btnDone: "✅ 30秒到了！會當做下一步",
+                              careScripts: [
+                                  { sec: 30, text: "第二步，請沓沓仔徙到眠床邊坐好，雙跤平踏予在塗跤，咱才停留三十秒。" },
+                                  { sec: 20, text: "輕輕動一動跤指頭仔幫助血路循環，問看覓家己，你這馬頭猶閣會楞無？" },
+                                  { sec: 10, text: "閣有最後十秒鐘，確定雙跤足有氣力的、身軀閣誠在，咱就閣準備沓沓仔徛起來。" }
+                              ],
+                              endVoice: "三十秒時間到矣！若是完全袂眩，咱就會當準備進行第三步、沓沓仔徛起來矣喔！" },
+                            { badge: "第三步：雙跤徛穩", desc: "扶好床欄慢慢仔徛起來，徛穩了後先佇原地等一下，完全無頭眩才行路！",  hold: "語音關懷等 30 秒",  btnStart: "🗣️ 揤遮開始 30秒關懷", btnDone: "✅ 30秒到了！無頭眩才行路",
+                              careScripts: [
+                                  { sec: 30, text: "第三步，雙手扞予在眠床欄慢慢仔徛起來，先佇原地站好三十秒，毋通趕緊欲往前行喔。" },
+                                  { sec: 20, text: "徛起來了後，感覺看覓影眼前有烏鉎烏鉎無、你這馬頭猶閣會楞無？扞予穩矣慢慢仔喘氣。" },
+                                  { sec: 10, text: "最後十秒囉！你若徛了足在的、完全袂楞楞，等咧就會當安心慢慢仔行踏矣。" }
+                              ],
+                              endVoice: "三十秒時間到矣！若是無眩矣，咱就會當沓沓仔開始行踏囉！" }
+                        ]
+                    },
+                    turning: {
+                        pill: "【 定時翻身 】",
+                        title: "🔄 定時翻身換姿勢（預防生褥瘡・卡舒適）",
+                        sub: "請照指示鬥相共阿公阿嬤輪流翻身，尻川佮雙跤中央愛墊枕頭喔",
+                        voiceBtn: "揤遮聽台語翻身提醒",
+                        callBtn: "揤鈴叫護理師來鬥翻身",
+                        cardHeader: "💬 護理師台語翻身叮嚀：",
+                        completeBtn: "已經翻身好矣（換下一個姿勢）",
+                        defaultText: "阿公／阿嬤，咱這馬共你沓沓仔反身換一个姿勢，苴好枕頭減壓會閣較四序喔！",
+                        statusCurrent: "✅ 這馬的姿勢",
+                        statusNext: "🔜 等一下欲換",
+                        statusStandby: "準備輪替",
+                        statusLocked: "🚫 醫生交代袂當倒這爿",
+                        positions: {
+                            left: {
+                                title: "⬅️ 倒正手爿（身軀向倒爿斜約 30°）",
+                                tips: ["尻脊骿後面放長枕頭撐咧，倒約 30° 袂壓著尻川", "雙跤膝頭佮跤目箍中央夾枕頭，袂相磨"],
+                                footer: "維持遮个姿勢，幫贊減少身軀受壓。",
+                                switchVoice: "已經予你切換做倒爿倒咧，請會記得佇尻脊後囥長枕支撐、雙腿間夾枕頭喔！"
+                            },
+                            supine: {
+                                title: "⬆️ 仰倒（床頭搖懸莫超過 30°）",
+                                tips: ["床頭搖懸莫超過 30°，減少躼落去佮尾椎壓迫", "跤肚下跤墊軟枕頭予跤後跟離床，袂壓甲紅痛"],
+                                footer: "會當照身軀狀況調整床頭懸低。",
+                                switchVoice: "已為你切換做仰倒姿勢，請佇小腿下跤囥軟枕，予跤佮離開床面減壓喔！"
+                            },
+                            right: {
+                                title: "➡️ 倒正爿（身軀向正爿斜約 30°）",
+                                tips: ["尻脊骿後面放長枕頭撐咧，倒約 30° 袂壓著尻川", "雙跤膝頭佮跤目箍中央夾枕頭，袂相磨"],
+                                footer: "定定換姿勢，減少同一位受壓傷。",
+                                switchVoice: "已為你切換做正爿倒咧，請會記得佇尻脊後囥長枕支撐、雙腿間夾枕頭喔！"
+                            }
+                        }
+                    }
+                },
+                callModal: {
+                    title: "已經通知護理站矣！",
+                    descPrefix: "床號 ",
+                    descSuffix: " 正在叫護理師。請你先佇床上抑是原地歇睏，護理師隨過來共你鬥相共！",
+                    closeBtn: "我知影矣（關掉提示）",
+                    voice: "已經替你叫護理師矣，請先佇床上歇睏，護理師隨過來共你鬥相共！"
+                },
+                schedModal: {
+                    title: "定時護理提醒時間到矣！",
+                    turnCompleteBtn: "🔄 已經翻身好矣（自動換下一個姿勢並關掉）",
+                    normalOkBtn: "✅ 我知影矣（關掉提醒）"
+                }
+            },
+            id: {
+                bedLabel: "TEMPAT TIDUR",
+                sysTitle: "Sistem Perawatan & Peringatan Pintar",
+                settingsBtn: "Pengaturan Perawat",
+                speakingTag: "🔊 Sedang Memutar Suara...",
+                cardHeader: "💬 Pesan Pengingat Perawat:",
+                ttsBadge: "🗣️ Suara Bahasa Indonesia",
+                customAudioBadgePrefix: "🎵 Rekaman Terpasang: ",
+                modes: {
+                    npo: {
+                        pill: "【 PUASA / NPO 】",
+                        title: "🚫 Sedang PUASA (NPO)",
+                        sub: "(Dilarang makan, minum air, atau minum obat sendiri)",
+                        voiceBtn: "Putar Suara Pengingat Puasa",
+                        callBtn: "Panggil Perawat untuk Bantuan",
+                        defaultText: "Bapak/Ibu, Anda akan menjalani pemeriksaan atau operasi. Mulai sekarang tidak boleh makan dan minum air dulu ya. Jika bibir terasa kering, silakan tekan bel panggil perawat untuk membantu membasahi bibir Anda."
+                    },
+                    fall: {
+                        pill: "【 RISIKO JATUH TINGGI 】",
+                        title: "⚠️ Panggil Perawat Sebelum Turun!",
+                        sub: "(Pagar tempat tidur terpasang. Jangan memanjat atau turun sendiri)",
+                        voiceBtn: "Putar Suara Pencegahan Jatuh",
+                        callBtn: "Tekan untuk Panggil Perawat",
+                        defaultText: "Bapak/Ibu, jika ingin ke kamar mandi atau mengambil barang, jangan buru-buru berdiri sendiri ya! Silakan tekan bel merah di sebelah kanan dan tunggu perawat datang membantu Anda turun dengan aman."
+                    },
+                    rising: {
+                        pill: "【 BANGUN BERTAHAP 3 LANGKAH 】",
+                        title: "🐢 3 Langkah Bangun Perlahan (Cegah Pusing)",
+                        sub: "Ketuk langkah di bawah untuk memulai hitungan mundur suara perhatian 30 detik",
+                        voiceBtn: "Putar Panduan Bangun Perlahan",
+                        callBtn: "Merasa Pusing? Panggil Perawat",
+                        defaultText: "Bangun secara perlahan agar aman! Langkah 1: Duduk di tempat tidur selama 30 detik. Langkah 2: Duduk di tepi tempat tidur dengan kaki menapak lantai selama 30 detik. Langkah 3: Berdiri sambil berpegangan pada pagar tempat tidur selama 30 detik sebelum berjalan.",
+                        steps: [
+                            { badge: "Langkah 1: Duduk di Kasur", desc: "Naikkan sandaran kepala atau duduk bersandar perlahan. Istirahat sampai tidak merasa pusing.", hold: "Suara Perhatian 30 Detik", btnStart: "🗣️ Mulai Perhatian 30d", btnDone: "✅ 30 Detik Selesai! Lanjut",
+                              careScripts: [
+                                  { sec: 30, text: "Langkah pertama, silakan duduk perlahan di tempat tidur dan bersandar dengan nyaman. Kita tunggu tiga puluh detik ya." },
+                                  { sec: 20, text: "Tarik napas dalam-dalam, bagaimana perasaan Anda sekarang? Apakah kepala masih terasa pusing?" },
+                                  { sec: 10, text: "Sisa sepuluh detik lagi. Jika kepala sudah terasa jelas dan tidak pusing, bersiaplah untuk langkah kedua." }
+                              ],
+                              endVoice: "Waktu tiga puluh detik sudah selesai! Jika tidak pusing, kita bisa lanjut ke langkah berikutnya." },
+                            { badge: "Langkah 2: Duduk di Tepi", desc: "Geser kaki ke tepi tempat tidur, napakkan kedua kaki di lantai, gerak-gerakkan jari kaki selama 30 detik.", hold: "Suara Perhatian 30 Detik", btnStart: "🗣️ Mulai Perhatian 30d", btnDone: "✅ 30 Detik Selesai! Lanjut",
+                              careScripts: [
+                                  { sec: 30, text: "Langkah kedua, silakan duduk di tepi tempat tidur dengan kedua kaki menapak lantai selama tiga puluh detik." },
+                                  { sec: 20, text: "Gerak-gerakkan jari kaki perlahan agar aliran darah lancar. Coba rasakan, apakah kepala Anda masih pusing sekarang?" },
+                                  { sec: 10, text: "Sepuluh detik terakhir. Pastikan kaki terasa kuat dan tubuh seimbang sebelum berdiri." }
+                              ],
+                              endVoice: "Waktu tiga puluh detik sudah selesai! Jika sama sekali tidak pusing, mari bersiap berdiri perlahan." },
+                            { badge: "Langkah 3: Berdiri Tegak", desc: "Pegang erat pagar tempat tidur dan berdiri perlahan. Diam di tempat 30 detik sampai tidak pusing baru berjalan.", hold: "Suara Perhatian 30 Detik", btnStart: "🗣️ Mulai Perhatian 30d", btnDone: "✅ 30 Detik Selesai! Aman Jalan",
+                              careScripts: [
+                                  { sec: 30, text: "Langkah ketiga, pegang pagar tempat tidur dengan kuat dan berdiri perlahan. Tetap diam di tempat selama tiga puluh detik." },
+                                  { sec: 20, text: "Setelah berdiri, apakah pandangan mata jelas? Apakah kepala masih terasa pusing sekarang? Bernapaslah perlahan." },
+                                  { sec: 10, text: "Sepuluh detik terakhir. Jika sudah berdiri tegak dan tidak pusing sama sekali, Anda boleh mulai berjalan perlahan." }
+                              ],
+                              endVoice: "Waktu tiga puluh detik sudah selesai! Jika sudah tidak pusing, silakan berjalan dengan hati-hati." }
+                        ]
+                    },
+                    turning: {
+                        pill: "【 UBAH POSISI TIAP 】",
+                        title: "🔄 Jadwal Ubah Posisi Tidur (Cegah Luka Tekan)",
+                        sub: "Bantu pasien berganti posisi secara bergantian dan pasang bantal penyangga",
+                        voiceBtn: "Putar Suara Pengingat Ubah Posisi",
+                        callBtn: "Panggil Perawat Bantu Ubah Posisi",
+                        cardHeader: "💬 Catatan Perawat Ubah Posisi:",
+                        completeBtn: "Selesai Ubah Posisi (Lanjut Berikutnya)",
+                        defaultText: "Bapak/Ibu, sekarang mari kita ubah posisi tidur secara perlahan dan pasang bantal agar tubuh lebih nyaman.",
+                        statusCurrent: "✅ Posisi Saat Ini",
+                        statusNext: "🔜 Posisi Berikutnya",
+                        statusStandby: "Menunggu Giliran",
+                        statusLocked: "🚫 Sisi Dilarang Dokter",
+                        positions: {
+                            left: {
+                                title: "⬅️ Miring Kiri (Miring ke Kiri Sekitar 30°)",
+                                tips: ["Letakkan bantal panjang di belakang punggung untuk menyangga 30°", "Selipkan bantal di antara lutut dan pergelangan kaki agar tidak bergesekan"],
+                                footer: "Pertahankan posisi ini untuk mengurangi tekanan tubuh.",
+                                switchVoice: "Posisi diubah ke miring kiri. Jangan lupa letakkan bantal panjang di punggung dan di antara kedua kaki ya."
+                            },
+                            supine: {
+                                title: "⬆️ Telentang (Kepala Ditinggikan ≤ 30°)",
+                                tips: ["Tinggikan kepala tempat tidur maksimal 30° untuk mengurangi tekanan tulang ekor", "Letakkan bantal empuk di bawah betis agar tumit tidak menyentuh kasur"],
+                                footer: "Sesuaikan ketinggian kepala tempat tidur dengan nyaman.",
+                                switchVoice: "Posisi diubah ke telentang. Letakkan bantal empuk di bawah betis agar tumit terangkat dari kasur."
+                            },
+                            right: {
+                                title: "➡️ Miring Kanan (Miring ke Kanan Sekitar 30°)",
+                                tips: ["Letakkan bantal panjang di belakang punggung untuk menyangga 30°", "Selipkan bantal di antara lutut dan pergelangan kaki agar tidak bergesekan"],
+                                footer: "Ganti posisi secara rutin untuk mencegah tekanan terlalu lama.",
+                                switchVoice: "Posisi diubah ke miring kanan. Jangan lupa letakkan bantal panjang di punggung dan di antara kedua kaki ya."
+                            }
+                        }
+                    }
+                },
+                callModal: {
+                    title: "Pos Perawat Telah Diberitahu!",
+                    descPrefix: "Tempat Tidur ",
+                    descSuffix: " sedang memanggil perawat. Harap tetap beristirahat di tempat, perawat akan segera datang membantu Anda!",
+                    closeBtn: "Saya Mengerti (Tutup)",
+                    voice: "Perawat telah dipanggil. Silakan tetap beristirahat di tempat tidur, perawat akan segera datang membantu Anda."
+                },
+                schedModal: {
+                    title: "Waktunya Pengingat Perawatan!",
+                    turnCompleteBtn: "🔄 Selesai Ubah Posisi (Lanjut & Tutup)",
+                    normalOkBtn: "✅ Saya Mengerti (Tutup)"
+                }
+            },
+            en: {
+                bedLabel: "BED",
+                sysTitle: "Smart Bedside Care & Alert System",
+                settingsBtn: "Nurse Settings",
+                speakingTag: "🔊 Speaking...",
+                cardHeader: "💬 Nurse's Reminder:",
+                ttsBadge: "🗣️ System Voice",
+                customAudioBadgePrefix: "🎵 Assigned Audio: ",
+                modes: {
+                    npo: {
+                        pill: "【 NPO / FASTING 】",
+                        title: "🚫 NPO — Nothing by Mouth",
+                        sub: "(Do NOT eat, drink water, or take oral medication)",
+                        voiceBtn: "Play Fasting Voice Reminder",
+                        callBtn: "Call Nurse for Assistance",
+                        defaultText: "Hello, you have an upcoming procedure or surgery. Please do not eat or drink anything from now on. If your mouth feels dry, press the call button and a nurse will help moisten your lips."
+                    },
+                    fall: {
+                        pill: "【 HIGH FALL RISK 】",
+                        title: "⚠️ Call Nurse Before Getting Up!",
+                        sub: "(Bed rails are raised for safety. Do NOT climb over or get out of bed alone)",
+                        voiceBtn: "Play Fall Prevention Voice",
+                        callBtn: "Press to Call Nurse Before Getting Up",
+                        defaultText: "Please do not stand up by yourself when you need the restroom or want to reach something. Press the red call button on your right and wait for the nurse to help you safely out of bed."
+                    },
+                    rising: {
+                        pill: "【 GRADUAL RISING GUIDE 】",
+                        title: "🐢 3-Step Gradual Rising (Prevent Dizziness)",
+                        sub: "Tap any step below to start a 30-second caring voice countdown (Checks dizziness while counting 30s!)",
+                        voiceBtn: "Play Rising Guide Voice",
+                        callBtn: "Feeling Dizzy? Call Nurse Now",
+                        defaultText: "Take your time getting up safely! Step 1: Sit up in bed for 30 seconds. Step 2: Sit on the edge of the bed with feet flat for 30 seconds. Step 3: Stand steadily holding the rail for 30 seconds before walking.",
+                        steps: [
+                            { badge: "Step 1: Sit Up in Bed", desc: "Raise the head of the bed or sit up against the pillow. Rest until you feel no dizziness.", hold: "30s Caring Voice", btnStart: "🗣️ Start 30s Care", btnDone: "✅ 30s Done! Next Step",
+                              careScripts: [
+                                  { sec: 30, text: "Step one. Please sit up slowly in bed and lean back comfortably. Take your time as we rest for thirty seconds." },
+                                  { sec: 20, text: "Take a slow deep breath. How are you feeling right now? Do you still feel dizzy at all?" },
+                                  { sec: 10, text: "Ten seconds remaining. If your head feels clear and steady, we will get ready for step two." }
+                              ],
+                              endVoice: "Thirty seconds is up! If you do not feel dizzy, we can proceed to the next step." },
+                            { badge: "Step 2: Sit on Edge", desc: "Move your legs to the side of the bed, place both feet flat on the floor, and wait 30 seconds.", hold: "30s Caring Voice", btnStart: "🗣️ Start 30s Care", btnDone: "✅ 30s Done! Next Step",
+                              careScripts: [
+                                  { sec: 30, text: "Step two. Sit on the edge of the bed with both feet flat on the floor for thirty seconds." },
+                                  { sec: 20, text: "Gently wiggle your toes to help circulation. Check in with yourself—do you feel dizzy right now?" },
+                                  { sec: 10, text: "Final ten seconds. Make sure your legs feel strong and balanced before standing up." }
+                              ],
+                              endVoice: "Thirty seconds is up! If you do not feel dizzy, we can proceed to step three and prepare to stand." },
+                            { badge: "Step 3: Stand Steadily", desc: "Hold the bed rail and stand up slowly. Pause in place for 30 seconds before walking.", hold: "30s Caring Voice", btnStart: "🗣️ Start 30s Care", btnDone: "✅ 30s Done! Safe to Walk",
+                              careScripts: [
+                                  { sec: 30, text: "Step three. Hold the rail firmly and stand up slowly. Stay right here in place for thirty seconds." },
+                                  { sec: 20, text: "Now that you are standing, is your vision clear? Do you feel any dizziness at all? Breathe slowly." },
+                                  { sec: 10, text: "Last ten seconds. Once you feel completely steady and not dizzy, you may start walking slowly." }
+                              ],
+                              endVoice: "Thirty seconds is up! If you do not feel dizzy, you may begin walking slowly." }
+                        ]
+                    },
+                    turning: {
+                        pill: "【 TURNING CARE 】",
+                        title: "🔄 Scheduled Turning & Repositioning (Pressure Injury Prevention)",
+                        sub: "Alternate positions regularly and place support pillows under pressure points",
+                        voiceBtn: "Play Turning Voice Reminder",
+                        callBtn: "Call Nurse to Assist Turning",
+                        cardHeader: "💬 Nurse's Repositioning Note:",
+                        completeBtn: "Turn Completed (Switch to Next)",
+                        defaultText: "It is time to gently turn and change your position! Placing pillows for support will relieve pressure and keep you comfortable.",
+                        statusCurrent: "✅ Current Position",
+                        statusNext: "🔜 Next Position",
+                        statusStandby: "Standby",
+                        statusLocked: "🚫 Restricted Side",
+                        positions: {
+                            left: {
+                                title: "⬅️ Left Side (Tilted ~30° Left)",
+                                tips: ["Place a long pillow behind back for ~30° support off hip", "Place a pillow between knees and ankles to prevent friction"],
+                                footer: "Stay in this position to help reduce body pressure.",
+                                switchVoice: "Switched to Left Side position. Remember to support your back and place a pillow between your legs."
+                            },
+                            supine: {
+                                title: "⬆️ Supine (Head Elevated ≤ 30°)",
+                                tips: ["Keep head elevation ≤ 30° to reduce sliding and tailbone pressure", "Place a soft pillow under calves to lift heels off the bed"],
+                                footer: "Adjust head height comfortably as needed.",
+                                switchVoice: "Switched to Supine position. Place a soft pillow under your calves to lift your heels off the bed."
+                            },
+                            right: {
+                                title: "➡️ Right Side (Tilted ~30° Right)",
+                                tips: ["Place a long pillow behind back for ~30° support off hip", "Place a pillow between knees and ankles to prevent friction"],
+                                footer: "Change positions regularly to relieve prolonged pressure.",
+                                switchVoice: "Switched to Right Side position. Remember to support your back and place a pillow between your legs."
+                            }
+                        }
+                    }
+                },
+                callModal: {
+                    title: "Nurse Station Notified!",
+                    descPrefix: "Bed ",
+                    descSuffix: " is calling for a nurse. Please stay in bed or rest in place; a nurse will be with you shortly!",
+                    closeBtn: "Got It (Close)",
+                    voice: "The nurse has been notified. Please stay in bed and rest, a nurse will be right with you."
+                },
+                schedModal: {
+                    title: "Scheduled Care Reminder!",
+                    turnCompleteBtn: "🔄 Turn Completed (Next Position & Close)",
+                    normalOkBtn: "✅ Got It (Close)"
+                }
+            }
+        };
+
+        let appState = {
+            lang: 'zh',
+            mode: 'npo',
+            bedNumber: '08-1',
+            customTexts: {
+                zh: { npo: '', fall: '', rising: '', turning: '' },
+                nan: { npo: '', fall: '', rising: '', turning: '' },
+                id: { npo: '', fall: '', rising: '', turning: '' },
+                en: { npo: '', fall: '', rising: '', turning: '' }
+            },
+            customImages: {
+                npo: null,
+                fall: null
+            },
+            audioLibrary: [
+                { id: "builtin_nan_npo", name: "NPO 台語", url: "./audio/nan_npo.mp3" },                 
+                { id: "builtin_nan_fall", name: "高危跌倒 台語", url: "./audio/nan_fall.mp3" },
+                { id: "builtin_nan_rising", name: "漸進起身提醒 台語", url: "./audio/nan_rising.mp3" },
+                { id: "builtin_nan_rising 1", name: "起身第一步 台語", url: "./audio/nan_rising_1.mp3" },
+                  { id: "builtin_nan_rising 2", name: "起身第二步 台語", url: "./audio/nan_rising_2.mp3" },
+                  { id: "builtin_nan_rising 3", name: "起身第三步 台語", url: "./audio/nan_rising_3.mp3" },
+                  { id: "builtin_nan_turning", name: "翻身提醒 台語", url: "./audio/nan_turning.mp3" },
+                  { id: "builtin_nan_turn left", name: "左側臥 台語", url: "./audio/nan_turn_left.mp3" },
+                  { id: "builtin_nan_turn sup", name: "仰躺 台語", url: "./audio/nan_turn_supine.mp3" },
+                  { id: "builtin_nan_turn right", name: "右側臥 台語", url: "./audio/nan_turn_right.mp3" }
+
+            ],
+            assignedAudio: {
+                zh: { npo: 'tts', fall: 'tts', rising: 'tts', turning: 'tts' },
+                nan: { npo: 'builtin_nan_npo', fall: 'builtin_nan_fall', rising: 'builtin_nan_rising', turning: 'builtin_nan_turning' },
+                id: { npo: 'tts', fall: 'tts', rising: 'tts', turning: 'tts' },
+                en: { npo: 'tts', fall: 'tts', rising: 'tts', turning: 'tts' }
+            },
+            subAssignedAudio: {
+                zh: { rising: { '1': 'tts', '2': 'tts', '3': 'tts' }, turning: { left: 'tts', supine: 'tts', right: 'tts' } },
+                nan: { rising: { '1': 'builtin_nan_rising_1', '2': 'builtin_nan_rising_2', '3': 'builtin_nan_rising_3' }, turning: { left: 'builtin_nan_turn_left', supine: 'builtin_nan_turn_supine', right: 'builtin_nan_turn_right' } },
+                id: { rising: { '1': 'tts', '2': 'tts', '3': 'tts' }, turning: { left: 'tts', supine: 'tts', right: 'tts' } },
+                en: { rising: { '1': 'tts', '2': 'tts', '3': 'tts' }, turning: { left: 'tts', supine: 'tts', right: 'tts' } }
+            },
+            selectedVoiceURI: '',
+            speechRate: 0.85,
+            turningCurrent: 'left',
+            turningLocked: { left: false, supine: false, right: false },
+            scheduleEnabled: false,
+            scheduleType: 'once',
+            scheduleTime: '',
+            scheduleIntervalMinutes: 120,
+            lastTriggeredMinute: '',
+            hasTriggeredInitialTime: false,
+            intervalCountdownSeconds: 0
+        };
+
+        let tempSelectedMode = 'npo';
+        let tempSelectedLang = 'zh';
+        let tempTextsDraft = { zh: {}, nan: {}, id: {}, en: {} };
+        let tempAssignedAudioDraft = { zh: {}, nan: {}, id: {}, en: {} };
+        let tempSubAssignedAudioDraft = { zh: {}, nan: {}, id: {}, en: {} };
+        let tempCustomImagesDraft = { npo: null, fall: null };
+
+        let activeStepTimers = { 1: null, 2: null, 3: null };
+        let countdownMusicInterval = null;
+        let availableVoices = [];
+
+        window.onload = function() {
+            loadVoices();
+            if ('speechSynthesis' in window) {
+                window.speechSynthesis.onvoiceschanged = loadVoices;
+            }
+            updateClock();
+            setInterval(updateClock, 1000);
+            applyAllUI();
+        };
+
+        function loadVoices() {
+            if (!('speechSynthesis' in window)) return;
+            availableVoices = window.speechSynthesis.getVoices();
+            const select = document.getElementById('input-voice-select');
+            if (!select) return;
+
+            const currentVal = appState.selectedVoiceURI;
+            select.innerHTML = `<option value="">✨ 系統自動推薦最佳聲線</option>`;
+
+            availableVoices.forEach(voice => {
+                const opt = document.createElement('option');
+                opt.value = voice.voiceURI;
+                opt.textContent = `${voice.name} (${voice.lang})`;
+                select.appendChild(opt);
+            });
+
+            if (currentVal) {
+                select.value = currentVal;
+            }
+        }
+
+        function updateClock() {
+            const now = new Date();
+            const hh = String(now.getHours()).padStart(2, '0');
+            const mm = String(now.getMinutes()).padStart(2, '0');
+            const ss = String(now.getSeconds()).padStart(2, '0');
+            const timeStr = `${hh}:${mm}:${ss}`;
+            const hhmm = `${hh}:${mm}`;
+
+            document.getElementById('live-clock').textContent = timeStr;
+
+            if (appState.scheduleEnabled) {
+                if (appState.scheduleType === 'once') {
+                    if (appState.scheduleTime && appState.scheduleTime === hhmm && ss === '00' && appState.lastTriggeredMinute !== hhmm) {
+                        appState.lastTriggeredMinute = hhmm;
+                        triggerScheduledAlert();
+                    }
+                } else if (appState.scheduleType === 'interval') {
+                    if (appState.scheduleIntervalMinutes > 0) {
+                        appState.intervalCountdownSeconds--;
+                        updateScheduleBadgeText();
+                        if (appState.intervalCountdownSeconds <= 0) {
+                            appState.intervalCountdownSeconds = appState.scheduleIntervalMinutes * 60;
+                            triggerScheduledAlert();
+                        }
+                    }
+                } else if (appState.scheduleType === 'time_then_interval') {
+                    if (!appState.hasTriggeredInitialTime) {
+                        if (appState.scheduleTime && appState.scheduleTime === hhmm && ss === '00') {
+                            appState.hasTriggeredInitialTime = true;
+                            appState.lastTriggeredMinute = hhmm;
+                            appState.intervalCountdownSeconds = appState.scheduleIntervalMinutes * 60;
+                            updateScheduleBadgeText();
+                            triggerScheduledAlert();
+                        }
+                    } else {
+                        if (appState.scheduleIntervalMinutes > 0) {
+                            appState.intervalCountdownSeconds--;
+                            updateScheduleBadgeText();
+                            if (appState.intervalCountdownSeconds <= 0) {
+                                appState.intervalCountdownSeconds = appState.scheduleIntervalMinutes * 60;
+                                triggerScheduledAlert();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        function updateScheduleBadgeText() {
+            const badge = document.getElementById('schedule-badge');
+            const badgeText = document.getElementById('schedule-badge-text');
+            if (!appState.scheduleEnabled) {
+                badge.classList.add('hidden');
+                return;
+            }
+
+            badge.classList.remove('hidden');
+            const minsLeft = Math.ceil(appState.intervalCountdownSeconds / 60);
+
+            if (appState.scheduleType === 'once') {
+                badgeText.textContent = appState.scheduleTime ? `指定 ${appState.scheduleTime} 提醒` : '未設時間';
+            } else if (appState.scheduleType === 'interval') {
+                badgeText.textContent = `每 ${appState.scheduleIntervalMinutes} 分循環（餘 ${minsLeft} 分）`;
+            } else if (appState.scheduleType === 'time_then_interval') {
+                if (!appState.hasTriggeredInitialTime) {
+                    badgeText.textContent = `${appState.scheduleTime} 啟動 ➔ 後每 ${appState.scheduleIntervalMinutes} 分循環`;
+                } else {
+                    badgeText.textContent = `循環中：每 ${appState.scheduleIntervalMinutes} 分（餘 ${minsLeft} 分）`;
+                }
+            }
+        }
+
+        function getNextAvailableTurningPosition(currentPos) {
+            const startIdx = TURN_ORDER.indexOf(currentPos);
+            for (let i = 1; i <= TURN_ORDER.length; i++) {
+                const candidate = TURN_ORDER[(startIdx + i) % TURN_ORDER.length];
+                if (!appState.turningLocked[candidate]) {
+                    return candidate;
+                }
+            }
+            return currentPos;
+        }
+
+        function playTurningPositionVoice(pos, isCompleteChime = false) {
+            playGentleChime(isCompleteChime);
+            const subAudioId = (appState.subAssignedAudio[appState.lang] && appState.subAssignedAudio[appState.lang].turning)
+                ? appState.subAssignedAudio[appState.lang].turning[pos]
+                : 'tts';
+            const switchMsg = I18N[appState.lang].modes.turning.positions[pos].switchVoice;
+            setTimeout(() => {
+                playAudioForLangAndMode(appState.lang, 'turning', switchMsg, subAudioId || 'tts');
+            }, isCompleteChime ? 350 : 250);
+        }
+
+        function selectTurningPosition(pos) {
+            if (appState.turningLocked[pos]) return;
+            appState.turningCurrent = pos;
+            renderTurningCards();
+            playTurningPositionVoice(pos, false);
+        }
+
+        function completeTurnAndAdvance() {
+            const nextPos = getNextAvailableTurningPosition(appState.turningCurrent);
+            appState.turningCurrent = nextPos;
+            if (appState.scheduleEnabled && appState.scheduleIntervalMinutes > 0) {
+                appState.intervalCountdownSeconds = appState.scheduleIntervalMinutes * 60;
+                updateScheduleBadgeText();
+            }
+            renderTurningCards();
+            playTurningPositionVoice(nextPos, true);
+        }
+
+        function completeTurnFromAlert() {
+            dismissScheduledAlert();
+            completeTurnAndAdvance();
+        }
+
+        function renderTurningCards() {
+            const turnDict = I18N[appState.lang].modes.turning;
+            const currentPos = appState.turningCurrent;
+            const nextPos = getNextAvailableTurningPosition(currentPos);
+
+            TURN_ORDER.forEach(pos => {
+                const card = document.getElementById(`turn-card-${pos}`);
+                const titleEl = document.getElementById(`turn-${pos}-title`);
+                const statusEl = document.getElementById(`turn-${pos}-status`);
+                const tipsEl = document.getElementById(`turn-${pos}-tips`);
+                const footerEl = document.getElementById(`turn-${pos}-footer`);
+
+                const posInfo = turnDict.positions[pos];
+                titleEl.textContent = posInfo.title;
+                tipsEl.innerHTML = posInfo.tips.map(t => `<li>${t}</li>`).join('');
+
+                if (appState.turningLocked[pos]) {
+                    card.className = "cursor-not-allowed rounded-3xl p-4 bg-gray-200/90 text-gray-500 border-4 border-red-400 opacity-75 flex flex-col justify-between";
+                    statusEl.textContent = turnDict.statusLocked;
+                    statusEl.className = "px-2.5 py-1 rounded-full text-xs font-black bg-red-600 text-white shrink-0";
+                    footerEl.textContent = posInfo.footer;
+                    footerEl.className = "text-xs md:text-sm font-bold text-red-700";
+                } else if (pos === currentPos) {
+                    card.className = "cursor-pointer rounded-3xl p-4 bg-[#FFFDF0] text-gray-900 border-4 border-yellow-400 ring-4 ring-yellow-300/60 shadow-2xl scale-[1.01] transition flex flex-col justify-between";
+                    statusEl.textContent = turnDict.statusCurrent;
+                    statusEl.className = "px-2.5 py-1 rounded-full text-xs font-black bg-[#0B6E4F] text-white shadow shrink-0";
+                    footerEl.textContent = posInfo.footer;
+                    footerEl.className = "text-xs md:text-sm font-black text-[#0B6E4F]";
+                } else if (pos === nextPos && nextPos !== currentPos) {
+                    card.className = "cursor-pointer rounded-3xl p-4 bg-white text-gray-900 border-4 border-amber-300 hover:scale-[1.01] shadow-xl transition flex flex-col justify-between";
+                    statusEl.textContent = turnDict.statusNext;
+                    statusEl.className = "px-2.5 py-1 rounded-full text-xs font-black bg-amber-400 text-gray-950 animate-pulse shrink-0";
+                    footerEl.textContent = posInfo.footer;
+                    footerEl.className = "text-xs md:text-sm font-extrabold text-amber-800";
+                } else {
+                    card.className = "cursor-pointer rounded-3xl p-4 bg-white/95 text-gray-900 border-4 border-emerald-200 hover:scale-[1.01] shadow-lg transition flex flex-col justify-between";
+                    statusEl.textContent = turnDict.statusStandby;
+                    statusEl.className = "px-2.5 py-1 rounded-full text-xs font-black bg-gray-200 text-gray-700 shrink-0";
+                    footerEl.textContent = posInfo.footer;
+                    footerEl.className = "text-xs md:text-sm font-bold text-emerald-800";
+                }
+            });
+        }
+
+        function renderVisualBox(mode) {
+            const box = document.getElementById(`visual-box-${mode}`);
+            if (!box) return;
+            const customUrl = appState.customImages[mode];
+            if (customUrl) {
+                box.innerHTML = `<img src="${customUrl}" alt="衛教圖片" class="w-full max-h-72 object-contain rounded-xl shadow">`;
+            } else {
+                box.innerHTML = BUILTIN_SVGS[mode] || '';
+            }
+        }
+
+        function switchLanguage(lang) {
+            appState.lang = lang;
+            stopAllAudio();
+            applyAllUI();
+        }
+
+        function getActiveDisplayText(lang, mode) {
+            const custom = appState.customTexts[lang][mode];
+            return custom && custom.trim() ? custom.trim() : I18N[lang].modes[mode].defaultText;
+        }
+
+        function getAssignedAudioObj(lang, mode) {
+            const audioId = appState.assignedAudio[lang][mode];
+            if (!audioId || audioId === 'tts') return null;
+            return appState.audioLibrary.find(a => a.id === audioId) || null;
+        }
+
+        function applyAllUI() {
+            const lang = appState.lang;
+            const mode = appState.mode;
+            const dict = I18N[lang];
+            const modeDict = dict.modes[mode];
+
+            ['zh', 'nan', 'id', 'en'].forEach(l => {
+                const btn = document.getElementById(`lang-btn-${l}`);
+                if (l === lang) {
+                    btn.className = "px-2.5 py-1.5 rounded-xl text-sm md:text-base font-black transition bg-white text-gray-900 shadow";
+                } else {
+                    btn.className = "px-2.5 py-1.5 rounded-xl text-sm md:text-base font-black transition text-white hover:bg-white/20";
+                }
+            });
+
+            document.getElementById('ui-bed-label').textContent = dict.bedLabel;
+            document.getElementById('ui-sys-title').textContent = dict.sysTitle;
+            document.getElementById('ui-settings-btn').textContent = dict.settingsBtn;
+            document.getElementById('display-bed-number').textContent = appState.bedNumber;
+
+            document.getElementById('call-modal-title').textContent = dict.callModal.title;
+            document.getElementById('call-modal-close-btn').textContent = dict.callModal.closeBtn;
+            document.getElementById('sched-modal-title').textContent = dict.schedModal.title;
+
+
+            ['npo', 'fall', 'rising', 'turning'].forEach(m => {
+                const el = document.getElementById(`view-${m}`);
+                el.classList.add('hidden');
+                el.classList.remove('flex');
+            });
+
+            const body = document.getElementById('app-body');
+            const statusPill = document.getElementById('mode-status-pill');
+            const btnVoiceLabel = document.getElementById('btn-voice-label');
+            const btnCallLabel = document.getElementById('btn-call-label');
+
+            statusPill.textContent = modeDict.pill;
+            btnVoiceLabel.textContent = modeDict.voiceBtn;
+            btnCallLabel.textContent = modeDict.callBtn;
+
+            const assignedAudio = getAssignedAudioObj(lang, mode);
+            const badgeText = assignedAudio
+                ? `${dict.customAudioBadgePrefix}${assignedAudio.name}`
+                : dict.ttsBadge;
+
+            if (mode === 'npo') {
+                body.className = "min-h-screen flex flex-col justify-between overflow-x-hidden bg-[#8B0000] text-white";
+                statusPill.className = "px-3 md:px-4 py-2 rounded-2xl text-base md:text-xl font-black bg-white text-[#8B0000] shadow-md";
+                document.getElementById('npo-main-title').textContent = modeDict.title;
+                document.getElementById('npo-sub-title').textContent = modeDict.sub;
+                document.getElementById('npo-card-header').textContent = dict.cardHeader;
+                document.getElementById('npo-speaking-tag').textContent = dict.speakingTag;
+                document.getElementById('npo-audio-source-badge').textContent = badgeText;
+                document.getElementById('text-npo').textContent = `「${getActiveDisplayText(lang, 'npo')}」`;
+                renderVisualBox('npo');
+                document.getElementById('view-npo').classList.remove('hidden');
+                document.getElementById('view-npo').classList.add('flex');
+            } else if (mode === 'fall') {
+                body.className = "min-h-screen flex flex-col justify-between overflow-x-hidden bg-[#FFC000] text-gray-950";
+                statusPill.className = "px-3 md:px-4 py-2 rounded-2xl text-base md:text-xl font-black bg-gray-950 text-[#FFC000] shadow-md";
+                document.getElementById('fall-main-title').textContent = modeDict.title;
+                document.getElementById('fall-sub-title').textContent = modeDict.sub;
+                document.getElementById('fall-card-header').textContent = dict.cardHeader;
+                document.getElementById('fall-speaking-tag').textContent = dict.speakingTag;
+                document.getElementById('fall-audio-source-badge').textContent = badgeText;
+                document.getElementById('text-fall').textContent = `「${getActiveDisplayText(lang, 'fall')}」`;
+                renderVisualBox('fall');
+                document.getElementById('view-fall').classList.remove('hidden');
+                document.getElementById('view-fall').classList.add('flex');
+            } else if (mode === 'rising') {
+                body.className = "min-h-screen flex flex-col justify-between overflow-x-hidden bg-[#1F4E78] text-white";
+                statusPill.className = "px-3 md:px-4 py-2 rounded-2xl text-base md:text-xl font-black bg-white text-[#1F4E78] shadow-md";
+                document.getElementById('rising-main-title').textContent = modeDict.title;
+                document.getElementById('rising-sub-title').textContent = modeDict.sub;
+
+                modeDict.steps.forEach((stepInfo, idx) => {
+                    const stepNum = idx + 1;
+                    document.getElementById(`step-${stepNum}-badge`).textContent = stepInfo.badge;
+                    document.getElementById(`step-${stepNum}-desc`).textContent = stepInfo.desc;
+                    document.getElementById(`step-${stepNum}-hold`).textContent = stepInfo.hold;
+                    if (!activeStepTimers[stepNum]) {
+                        document.getElementById(`step-btn-${stepNum}`).textContent = stepInfo.btnStart;
+                    }
+                });
+
+                document.getElementById('view-rising').classList.remove('hidden');
+                document.getElementById('view-rising').classList.add('flex');
+            } else if (mode === 'turning') {
+                body.className = "min-h-screen flex flex-col justify-between overflow-x-hidden bg-[#0B6E4F] text-white";
+                statusPill.className = "px-3 md:px-4 py-2 rounded-2xl text-base md:text-xl font-black bg-white text-[#0B6E4F] shadow-md";
+                document.getElementById('turning-main-title').textContent = modeDict.title;
+                document.getElementById('turning-sub-title').textContent = modeDict.sub;
+                document.getElementById('turning-card-header').textContent = modeDict.cardHeader;
+                document.getElementById('turning-speaking-tag').textContent = dict.speakingTag;
+                document.getElementById('turning-audio-source-badge').textContent = badgeText;
+                document.getElementById('text-turning').textContent = `「${getActiveDisplayText(lang, 'turning')}」`;
+                document.getElementById('btn-complete-turn-label').textContent = modeDict.completeBtn;
+
+                if (appState.turningLocked[appState.turningCurrent]) {
+                    appState.turningCurrent = getNextAvailableTurningPosition(appState.turningCurrent);
+                }
+                renderTurningCards();
+
+                document.getElementById('view-turning').classList.remove('hidden');
+                document.getElementById('view-turning').classList.add('flex');
+            }
+        }
+
+        function stopAllAudio() {
+            if ('speechSynthesis' in window) {
+                window.speechSynthesis.cancel();
+            }
+            const audioPlayer = document.getElementById('custom-audio-player');
+            audioPlayer.pause();
+            audioPlayer.currentTime = 0;
+            stopCountdownMusic();
+            highlightSpeakingCard(false);
+        }
+
+        function playAudioForLangAndMode(lang, mode, customTextOverride = null, customAudioIdOverride = null) {
+            stopAllAudio();
+            highlightSpeakingCard(true);
+
+            const audioId = customAudioIdOverride !== null ? customAudioIdOverride : appState.assignedAudio[lang][mode];
+            const audioObj = (audioId && audioId !== 'tts')
+                ? appState.audioLibrary.find(a => a.id === audioId)
+                : null;
+
+            if (audioObj) {
+                const audioPlayer = document.getElementById('custom-audio-player');
+                audioPlayer.src = audioObj.url;
+                audioPlayer.play().catch(err => {
+                    console.warn("音檔播放受阻:", err);
+                    highlightSpeakingCard(false);
+                });
+                audioPlayer.onended = () => highlightSpeakingCard(false);
+                return;
+            }
+
+            const textToSpeak = customTextOverride !== null ? customTextOverride : getActiveDisplayText(lang, mode);
+            speakTTS(textToSpeak, lang);
+        }
+
+        function speakTTS(textToSpeak, targetLang, onEndCallback = null) {
+            if (!('speechSynthesis' in window)) {
+                setTimeout(() => {
+                    highlightSpeakingCard(false);
+                    if (onEndCallback) onEndCallback();
+                }, 2500);
+                return;
+            }
+
+            const utterance = new SpeechSynthesisUtterance(textToSpeak);
+
+            if (targetLang === 'en') {
+                utterance.lang = 'en-US';
+            } else if (targetLang === 'id') {
+                const idVoice = availableVoices.find(v => v.lang.toLowerCase().startsWith('id') || v.name.toLowerCase().includes('indonesia'));
+                utterance.lang = idVoice ? idVoice.lang : 'id-ID';
+            } else if (targetLang === 'nan') {
+                const nanVoice = availableVoices.find(v => v.lang.toLowerCase().includes('nan') || v.name.includes('台語') || v.name.includes('Taiwanese'));
+                utterance.lang = nanVoice ? nanVoice.lang : 'zh-TW';
+            } else {
+                utterance.lang = 'zh-TW';
+            }
+
+            if (appState.selectedVoiceURI) {
+                const chosenVoice = availableVoices.find(v => v.voiceURI === appState.selectedVoiceURI);
+                if (chosenVoice) utterance.voice = chosenVoice;
+            } else if (targetLang === 'id') {
+                const idVoice = availableVoices.find(v => v.lang.toLowerCase().startsWith('id') || v.name.toLowerCase().includes('indonesia'));
+                if (idVoice) utterance.voice = idVoice;
+            } else if (targetLang === 'nan') {
+                const nanVoice = availableVoices.find(v => v.lang.toLowerCase().includes('nan') || v.name.includes('台語') || v.name.includes('Taiwanese'));
+                if (nanVoice) utterance.voice = nanVoice;
+            }
+
+            utterance.rate = appState.speechRate;
+            utterance.pitch = 1.05;
+            utterance.onend = () => {
+                highlightSpeakingCard(false);
+                if (onEndCallback) onEndCallback();
+            };
+            utterance.onerror = () => {
+                highlightSpeakingCard(false);
+                if (onEndCallback) onEndCallback();
+            };
+            window.speechSynthesis.speak(utterance);
+        }
+
+        function triggerVoiceReminder() {
+            playGentleChime(false);
+            setTimeout(() => {
+                playAudioForLangAndMode(appState.lang, appState.mode);
+            }, 350);
+        }
+
+        function highlightSpeakingCard(isSpeaking) {
+            const cards = ['card-npo', 'card-fall', 'card-turning'].map(id => document.getElementById(id));
+            const tags = ['npo-speaking-tag', 'fall-speaking-tag', 'turning-speaking-tag'].map(id => document.getElementById(id));
+
+            if (isSpeaking) {
+                cards.forEach(c => { if (c) c.classList.add('speaking-highlight'); });
+                tags.forEach(t => { if (t) t.classList.remove('hidden'); });
+            } else {
+                cards.forEach(c => { if (c) c.classList.remove('speaking-highlight'); });
+                tags.forEach(t => { if (t) t.classList.add('hidden'); });
+            }
+        }
+
+        function playGentleChime(isComplete = false) {
+            try {
+                if (Tone.context.state !== 'running') {
+                    Tone.start();
+                }
+                const synth = new Tone.Synth({
+                    oscillator: { type: "sine" },
+                    envelope: { attack: 0.05, decay: 0.3, sustain: 0.2, release: 0.8 }
+                }).toDestination();
+                const now = Tone.now();
+                if (isComplete) {
+                    synth.triggerAttackRelease("C5", "8n", now);
+                    synth.triggerAttackRelease("E5", "8n", now + 0.15);
+                    synth.triggerAttackRelease("G5", "8n", now + 0.30);
+                    synth.triggerAttackRelease("C6", "4n", now + 0.45);
+                } else {
+                    synth.triggerAttackRelease("C5", "8n", now);
+                    synth.triggerAttackRelease("E5", "8n", now + 0.18);
+                    synth.triggerAttackRelease("G5", "4n", now + 0.36);
+                }
+            } catch (e) {
+                console.warn("音效初始化略過", e);
+            }
+        }
+
+        function startCountdownMusic() {
+            stopCountdownMusic();
+            try {
+                if (Tone.context.state !== 'running') {
+                    Tone.start();
+                }
+                const musicBox = new Tone.Synth({
+                    oscillator: { type: "triangle" },
+                    volume: -10,
+                    envelope: { attack: 0.04, decay: 0.4, sustain: 0.15, release: 0.9 }
+                }).toDestination();
+
+                const melody = [
+                    "C4", "E4", "G4", "E4",
+                    "A4", "G4", "E4", "D4",
+                    "C4", "E4", "G4", "A4",
+                    "G4", "E4", "D4", "C4"
+                ];
+                let noteIndex = 0;
+
+                const playNextNote = () => {
+                    const note = melody[noteIndex % melody.length];
+                    musicBox.triggerAttackRelease(note, "4n");
+                    noteIndex++;
+                };
+
+                playNextNote();
+                countdownMusicInterval = setInterval(playNextNote, 650);
+            } catch (e) {
+                console.warn("背景音樂播放略過", e);
+            }
+        }
+
+        function stopCountdownMusic() {
+            if (countdownMusicInterval) {
+                clearInterval(countdownMusicInterval);
+                countdownMusicInterval = null;
+            }
+        }
+
+        function startStepTimer(stepNum) {
+            const stepDict = I18N[appState.lang].modes.rising.steps[stepNum - 1];
+
+            if (activeStepTimers[stepNum]) {
+                clearInterval(activeStepTimers[stepNum]);
+                activeStepTimers[stepNum] = null;
+                resetStepButton(stepNum);
+                stopAllAudio();
+                return;
+            }
+
+            [1, 2, 3].forEach(n => {
+                if (activeStepTimers[n]) {
+                    clearInterval(activeStepTimers[n]);
+                    activeStepTimers[n] = null;
+                    resetStepButton(n);
+                }
+            });
+            stopAllAudio();
+
+            playGentleChime(false);
+            let secondsLeft = 30;
+            const btn = document.getElementById(`step-btn-${stepNum}`);
+            const card = document.getElementById(`step-card-${stepNum}`);
+            const musicTag = document.getElementById(`step-${stepNum}-music-tag`);
+            const careBox = document.getElementById(`step-${stepNum}-care-box`);
+
+            card.classList.add('ring-4', 'ring-white', 'scale-[1.02]');
+            if (musicTag) {
+                musicTag.classList.remove('hidden');
+                musicTag.classList.add('inline-flex');
+            }
+            btn.textContent = `🗣️ 關懷倒數 ${secondsLeft} 秒...`;
+
+            const stepAudioId = (appState.subAssignedAudio[appState.lang] && appState.subAssignedAudio[appState.lang].rising)
+                ? appState.subAssignedAudio[appState.lang].rising[String(stepNum)]
+                : 'tts';
+            const stepAudioObj = (stepAudioId && stepAudioId !== 'tts')
+                ? appState.audioLibrary.find(a => a.id === stepAudioId)
+                : null;
+
+            const playCareLineAtSecond = (sec) => {
+                if (!stepDict.careScripts) return;
+                const found = stepDict.careScripts.find(item => item.sec === sec);
+                if (found) {
+                    if (careBox) {
+                        careBox.textContent = `💬「${found.text}」`;
+                        careBox.classList.remove('hidden');
+                    }
+                    if (!stepAudioObj) {
+                        if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+                        speakTTS(found.text, appState.lang);
+                    }
+                }
+            };
+
+            setTimeout(() => {
+                if (activeStepTimers[stepNum]) {
+                    if (stepAudioObj) {
+                        const audioPlayer = document.getElementById('custom-audio-player');
+                        audioPlayer.src = stepAudioObj.url;
+                        audioPlayer.play().catch(err => console.warn("步驟音檔播放受阻:", err));
+                        if (careBox && stepDict.careScripts && stepDict.careScripts[0]) {
+                            careBox.textContent = `🎵 播放專屬錄音：${stepAudioObj.name}`;
+                            careBox.classList.remove('hidden');
+                        }
+                    } else {
+                        playCareLineAtSecond(30);
+                    }
+                }
+            }, 300);
+
+            activeStepTimers[stepNum] = setInterval(() => {
+                secondsLeft--;
+                if (secondsLeft > 0) {
+                    btn.textContent = `🗣️ 關懷倒數 ${secondsLeft} 秒...`;
+                    playCareLineAtSecond(secondsLeft);
+                } else {
+                    clearInterval(activeStepTimers[stepNum]);
+                    activeStepTimers[stepNum] = null;
+                    stopCountdownMusic();
+
+                    btn.textContent = stepDict.btnDone;
+                    card.classList.remove('ring-4', 'ring-white', 'scale-[1.02]');
+                    if (musicTag) {
+                        musicTag.classList.add('hidden');
+                        musicTag.classList.remove('inline-flex');
+                    }
+                    if (careBox) {
+                        careBox.textContent = `✅「${stepDict.endVoice}」`;
+                        careBox.classList.remove('hidden');
+                    }
+
+                    playGentleChime(true);
+                    if (!(appState.lang === 'nan' && stepAudioObj)) {
+                        setTimeout(() => {
+                            if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+                            speakTTS(stepDict.endVoice, appState.lang);
+                        }, 550);
+                    }
+                }
+            }, 1000);
+        }
+
+        function resetStepButton(stepNum) {
+            const stepDict = I18N[appState.lang].modes.rising.steps[stepNum - 1];
+            const btn = document.getElementById(`step-btn-${stepNum}`);
+            const card = document.getElementById(`step-card-${stepNum}`);
+            const musicTag = document.getElementById(`step-${stepNum}-music-tag`);
+            const careBox = document.getElementById(`step-${stepNum}-care-box`);
+            btn.textContent = stepDict.btnStart;
+            card.classList.remove('ring-4', 'ring-white', 'scale-[1.02]');
+            if (musicTag) {
+                musicTag.classList.add('hidden');
+                musicTag.classList.remove('inline-flex');
+            }
+            if (careBox) {
+                careBox.classList.add('hidden');
+                careBox.textContent = '';
+            }
+        }
+
+        function triggerNurseCall() {
+            playGentleChime(false);
+            const dict = I18N[appState.lang].callModal;
+            document.getElementById('call-modal-desc').innerHTML = `${dict.descPrefix}<span class="text-red-600 font-black underline">${appState.bedNumber}</span>${dict.descSuffix}`;
+            document.getElementById('nurse-call-modal').classList.remove('hidden');
+            setTimeout(() => {
+                stopAllAudio();
+                speakTTS(dict.voice, appState.lang);
+            }, 300);
+        }
+
+        function closeNurseCallModal() {
+            document.getElementById('nurse-call-modal').classList.add('hidden');
+            stopAllAudio();
+        }
+
+        function triggerScheduledAlert() {
+            const currentText = getActiveDisplayText(appState.lang, appState.mode);
+            const schedDict = I18N[appState.lang].schedModal;
+            const turnBox = document.getElementById('sched-modal-turn-action');
+            const normalBox = document.getElementById('sched-modal-normal-action');
+            const turnBtn = document.getElementById('sched-modal-turn-btn');
+            const okBtn = document.getElementById('sched-modal-ok-btn');
+
+            document.getElementById('sched-modal-title').textContent = schedDict.title;
+            document.getElementById('scheduled-alert-message').textContent = currentText;
+
+            if (appState.mode === 'turning') {
+                turnBox.classList.remove('hidden');
+                normalBox.classList.add('hidden');
+                if (turnBtn && schedDict.turnCompleteBtn) turnBtn.textContent = schedDict.turnCompleteBtn;
+            } else {
+                turnBox.classList.add('hidden');
+                normalBox.classList.remove('hidden');
+                if (okBtn && schedDict.normalOkBtn) okBtn.textContent = schedDict.normalOkBtn;
+            }
+            
+
+
+            document.getElementById('scheduled-alert-modal').classList.remove('hidden');
+            document.getElementById('app-body').classList.add('screen-flashing');
+            triggerVoiceReminder();
+        }
+
+        function dismissScheduledAlert() {
+            document.getElementById('scheduled-alert-modal').classList.add('hidden');
+            document.getElementById('app-body').classList.remove('screen-flashing');
+            stopAllAudio();
+        }
+
+        function openNurseModal() {
+            tempSelectedMode = appState.mode;
+            tempSelectedLang = appState.lang;
+            tempCustomImagesDraft = { ...appState.customImages };
+
+            ['zh', 'nan', 'id', 'en'].forEach(l => {
+                tempTextsDraft[l] = { ...appState.customTexts[l] };
+                tempAssignedAudioDraft[l] = { ...appState.assignedAudio[l] };
+                tempSubAssignedAudioDraft[l] = {
+                    rising: { ...appState.subAssignedAudio[l].rising },
+                    turning: { ...appState.subAssignedAudio[l].turning }
+                };
+            });
+
+            document.getElementById('input-bed-number').value = appState.bedNumber;
+            document.getElementById('input-voice-select').value = appState.selectedVoiceURI;
+            document.getElementById('input-speech-rate').value = appState.speechRate;
+            document.getElementById('rate-display').textContent = appState.speechRate + 'x';
+
+            document.getElementById('input-turn-initial-pos').value = appState.turningCurrent;
+            document.getElementById('lock-turn-left').checked = appState.turningLocked.left;
+            document.getElementById('lock-turn-supine').checked = appState.turningLocked.supine;
+            document.getElementById('lock-turn-right').checked = appState.turningLocked.right;
+
+            document.getElementById('toggle-schedule').checked = appState.scheduleEnabled;
+            document.querySelector(`input[name="schedule-type"][value="${appState.scheduleType}"]`).checked = true;
+            document.getElementById('input-schedule-time').value = appState.scheduleTime;
+            document.getElementById('input-schedule-interval').value = String(appState.scheduleIntervalMinutes || 120);
+
+            updateScheduleTypeUI();
+            renderAudioLibraryUI();
+            refreshSettingsEditorFields();
+            document.getElementById('nurse-settings-modal').classList.remove('hidden');
+        }
+
+        function closeNurseModal() {
+            stopAllAudio();
+            document.getElementById('nurse-settings-modal').classList.add('hidden');
+        }
+
+        function selectModeInSettings(mode) {
+            tempSelectedMode = mode;
+            refreshSettingsEditorFields();
+        }
+
+        function switchSettingsLang(lang) {
+            tempSelectedLang = lang;
+            refreshSettingsEditorFields();
+        }
+
+        function refreshSettingsEditorFields() {
+            ['npo', 'fall', 'rising', 'turning'].forEach(m => {
+                const btn = document.getElementById(`set-btn-${m}`);
+                if (m === tempSelectedMode) {
+                    btn.className = "p-3 rounded-2xl border-4 border-blue-600 bg-blue-50 text-blue-900 font-black text-base md:text-lg transition flex flex-col items-center gap-0.5 shadow-md";
+                } else {
+                    btn.className = "p-3 rounded-2xl border-2 border-gray-200 bg-white text-gray-600 font-bold text-base md:text-lg hover:bg-gray-50 transition flex flex-col items-center gap-0.5";
+                }
+            });
+
+            const turnSpecBox = document.getElementById('turning-specific-settings');
+            if (tempSelectedMode === 'turning') {
+                turnSpecBox.classList.remove('hidden');
+            } else {
+                turnSpecBox.classList.add('hidden');
+            }
+
+            const imgBox = document.getElementById('custom-image-settings-box');
+            if (tempSelectedMode === 'npo' || tempSelectedMode === 'fall') {
+                imgBox.classList.remove('hidden');
+                const hasCustom = !!tempCustomImagesDraft[tempSelectedMode];
+                document.getElementById('custom-image-status').textContent = hasCustom
+                    ? "✅ 目前使用：護理師自訂上傳照片"
+                    : "目前使用：系統內建高清護理衛教插圖";
+            } else {
+                imgBox.classList.add('hidden');
+            }
+
+            ['zh', 'nan', 'id', 'en'].forEach(l => {
+                const btn = document.getElementById(`set-lang-${l}`);
+                if (l === tempSelectedLang) {
+                    btn.className = "px-3 py-1 rounded-lg text-sm font-black bg-blue-600 text-white shadow";
+                } else {
+                    btn.className = "px-3 py-1 rounded-lg text-sm font-black text-gray-700 hover:bg-gray-100";
+                }
+            });
+
+            const langName = LANG_NAMES[tempSelectedLang];
+            document.getElementById('label-custom-text').textContent = `✏️ 【${langName}】畫面顯示與語音播報內容（可直接修改）：`;
+            document.getElementById('label-audio-mapping').textContent = `🎙️ 語音切換（選擇【${langName}】要播放的音檔）：`;
+
+            const savedText = tempTextsDraft[tempSelectedLang][tempSelectedMode];
+            document.getElementById('input-custom-text').value = savedText || I18N[tempSelectedLang].modes[tempSelectedMode].defaultText;
+
+            const assignedId = tempAssignedAudioDraft[tempSelectedLang][tempSelectedMode] || 'tts';
+            const selectEl = document.getElementById('select-assigned-audio');
+            selectEl.value = assignedId;
+
+            const risingBox = document.getElementById('sub-audio-rising-box');
+            const turningBox = document.getElementById('sub-audio-turning-box');
+            if (tempSelectedMode === 'rising') {
+                risingBox.classList.remove('hidden');
+                turningBox.classList.add('hidden');
+                ['1', '2', '3'].forEach(k => {
+                    const el = document.getElementById(`sub-audio-rising-${k}`);
+                    if (el) el.value = (tempSubAssignedAudioDraft[tempSelectedLang].rising && tempSubAssignedAudioDraft[tempSelectedLang].rising[k]) || 'tts';
+                });
+            } else if (tempSelectedMode === 'turning') {
+                risingBox.classList.add('hidden');
+                turningBox.classList.remove('hidden');
+                ['left', 'supine', 'right'].forEach(p => {
+                    const el = document.getElementById(`sub-audio-turning-${p}`);
+                    if (el) el.value = (tempSubAssignedAudioDraft[tempSelectedLang].turning && tempSubAssignedAudioDraft[tempSelectedLang].turning[p]) || 'tts';
+                });
+            } else {
+                risingBox.classList.add('hidden');
+                turningBox.classList.add('hidden');
+            }
+
+            const hasAnySubAudio = (tempSelectedMode === 'rising' && ['1','2','3'].some(k => (tempSubAssignedAudioDraft[tempSelectedLang].rising?.[k] || 'tts') !== 'tts'))
+                || (tempSelectedMode === 'turning' && ['left','supine','right'].some(p => (tempSubAssignedAudioDraft[tempSelectedLang].turning?.[p] || 'tts') !== 'tts'));
+            toggleTTSOptionsVisibility(assignedId === 'tts' && !hasAnySubAudio);
+        }
+
+        function handleCustomImageUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            if (tempSelectedMode === 'npo' || tempSelectedMode === 'fall') {
+                tempCustomImagesDraft[tempSelectedMode] = URL.createObjectURL(file);
+                refreshSettingsEditorFields();
+            }
+            event.target.value = '';
+        }
+
+        function resetCustomImage() {
+            if (tempSelectedMode === 'npo' || tempSelectedMode === 'fall') {
+                tempCustomImagesDraft[tempSelectedMode] = null;
+                refreshSettingsEditorFields();
+            }
+        }
+
+        function syncTempTextInput() {
+            const val = document.getElementById('input-custom-text').value;
+            const defaultVal = I18N[tempSelectedLang].modes[tempSelectedMode].defaultText;
+            tempTextsDraft[tempSelectedLang][tempSelectedMode] = (val.trim() && val.trim() !== defaultVal) ? val.trim() : '';
+        }
+
+        function resetCurrentModeTextToLangDefault() {
+            tempTextsDraft[tempSelectedLang][tempSelectedMode] = '';
+            document.getElementById('input-custom-text').value = I18N[tempSelectedLang].modes[tempSelectedMode].defaultText;
+        }
+
+        function handleMultiAudioUpload(event) {
+            const files = Array.from(event.target.files);
+            if (!files.length) return;
+
+            let lastAddedId = null;
+            files.forEach((file, idx) => {
+                const id = 'aud_' + Date.now() + '_' + idx;
+                const url = URL.createObjectURL(file);
+                appState.audioLibrary.push({ id, name: file.name, url });
+                lastAddedId = id;
+            });
+
+            if (files.length === 1 && lastAddedId) {
+                tempAssignedAudioDraft[tempSelectedLang][tempSelectedMode] = lastAddedId;
+            }
+
+            if (!isAudioManagerOpen) {
+                isAudioManagerOpen = true;
+                const panel = document.getElementById('audio-manager-panel');
+                const arrow = document.getElementById('audio-manager-arrow');
+                if (panel) panel.classList.remove('hidden');
+                if (arrow) arrow.textContent = '▲ 收合管理';
+            }
+            renderAudioLibraryUI();
+            refreshSettingsEditorFields();
+            event.target.value = '';
+        }
+
+        let isAudioManagerOpen = false;
+        let pendingDeleteAudioId = null;
+        let pendingDeleteTimer = null;
+
+        function toggleAudioManager() {
+            isAudioManagerOpen = !isAudioManagerOpen;
+            const panel = document.getElementById('audio-manager-panel');
+            const arrow = document.getElementById('audio-manager-arrow');
+            if (!panel || !arrow) return;
+            if (isAudioManagerOpen) {
+                panel.classList.remove('hidden');
+                arrow.textContent = '▲ 收合管理';
+            } else {
+                panel.classList.add('hidden');
+                arrow.textContent = '▼ 展開管理';
+                pendingDeleteAudioId = null;
+                renderAudioLibraryUI();
+            }
+        }
+
+        function escapeHtmlText(str) {
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function previewLibraryAudio(audioId) {
+            const audioObj = appState.audioLibrary.find(a => a.id === audioId);
+            if (!audioObj) return;
+            stopAllAudio();
+            const audioPlayer = document.getElementById('custom-audio-player');
+            audioPlayer.src = audioObj.url;
+            audioPlayer.play().catch(err => console.warn("試聽播放受阻:", err));
+        }
+
+        function renameLibraryAudio(audioId) {
+            const audioObj = appState.audioLibrary.find(a => a.id === audioId);
+            if (!audioObj) return;
+            const newName = prompt('請輸入新的音檔顯示名稱：', audioObj.name);
+            if (newName !== null && newName.trim() !== '') {
+                audioObj.name = newName.trim();
+                renderAudioLibraryUI();
+                refreshSettingsEditorFields();
+                updateCareUI();
+            }
+        }
+
+        function requestDeleteAudio(audioId) {
+            if (pendingDeleteAudioId === audioId) {
+                if (pendingDeleteTimer) clearTimeout(pendingDeleteTimer);
+                pendingDeleteAudioId = null;
+                removeAudioFromLibrary(audioId);
+            } else {
+                pendingDeleteAudioId = audioId;
+                renderAudioLibraryUI();
+                if (pendingDeleteTimer) clearTimeout(pendingDeleteTimer);
+                pendingDeleteTimer = setTimeout(() => {
+                    pendingDeleteAudioId = null;
+                    renderAudioLibraryUI();
+                }, 3500);
+            }
+        }
+
+        function renderAudioLibraryUI() {
+            const selectEl = document.getElementById('select-assigned-audio');
+            const managerPanel = document.getElementById('audio-manager-panel');
+            const countBadge = document.getElementById('audio-lib-count');
+            const subSelectIds = [
+                'sub-audio-rising-1', 'sub-audio-rising-2', 'sub-audio-rising-3',
+                'sub-audio-turning-left', 'sub-audio-turning-supine', 'sub-audio-turning-right'
+            ];
+
+            selectEl.innerHTML = `<option value="tts">🤖 使用系統語音合成朗讀上方文字（預設）</option>`;
+            subSelectIds.forEach(id => {
+                const sel = document.getElementById(id);
+                if (sel) sel.innerHTML = `<option value="tts">🤖 系統預設語音</option>`;
+            });
+            if (managerPanel) managerPanel.innerHTML = '';
+            if (countBadge) countBadge.textContent = `共 ${appState.audioLibrary.length} 個音檔`;
+
+            appState.audioLibrary.forEach(audio => {
+                const opt = document.createElement('option');
+                opt.value = audio.id;
+                opt.textContent = `🎵 播放自訂音檔：${audio.name}`;
+                selectEl.appendChild(opt);
+
+                subSelectIds.forEach(id => {
+                    const sel = document.getElementById(id);
+                    if (sel) {
+                        const sOpt = document.createElement('option');
+                        sOpt.value = audio.id;
+                        sOpt.textContent = `🎵 ${audio.name}`;
+                        sel.appendChild(sOpt);
+                    }
+                });
+
+                if (managerPanel) {
+                    const isBuiltin = String(audio.id).startsWith('builtin_');
+                    const isConfirming = pendingDeleteAudioId === audio.id;
+                    const row = document.createElement('div');
+                    row.className = "px-3.5 py-2.5 flex items-center justify-between gap-2 hover:bg-amber-50/50 transition";
+
+                    const badgeHtml = isBuiltin
+                        ? `<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-extrabold shrink-0">內建</span>`
+                        : `<span class="px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 text-[10px] font-extrabold shrink-0">自訂</span>`;
+
+                    const actionHtml = isBuiltin
+                        ? `<button type="button" onclick="previewLibraryAudio('${audio.id}')" class="px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-800 hover:bg-emerald-200 text-xs font-extrabold transition">▶️ 試聽</button>
+                           <span class="px-2 py-1 text-[11px] font-bold text-gray-400 select-none">🔒 預設鎖定</span>`
+                        : `<button type="button" onclick="previewLibraryAudio('${audio.id}')" class="px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-800 hover:bg-emerald-200 text-xs font-extrabold transition">▶️ 試聽</button>
+                           <button type="button" onclick="renameLibraryAudio('${audio.id}')" class="px-2.5 py-1 rounded-lg bg-gray-100 text-gray-700 hover:bg-gray-200 text-xs font-extrabold transition">✏️ 改名</button>
+                           <button type="button" onclick="requestDeleteAudio('${audio.id}')" class="px-2.5 py-1 rounded-lg ${isConfirming ? 'bg-red-600 text-white animate-pulse' : 'bg-red-50 text-red-600 hover:bg-red-100 border border-red-200'} text-xs font-extrabold transition">
+                               ${isConfirming ? '⚠️ 確認刪除？' : '🗑️ 刪除'}
+                           </button>`;
+
+                    row.innerHTML = `
+                        <div class="flex items-center gap-2 min-w-0">
+                            <span class="text-sm shrink-0">🎵</span>
+                            <span class="text-xs md:text-sm font-bold text-gray-800 truncate" title="${escapeHtmlText(audio.name)}">${escapeHtmlText(audio.name)}</span>
+                            ${badgeHtml}
+                        </div>
+                        <div class="flex items-center gap-1.5 shrink-0">
+                            ${actionHtml}
+                        </div>
+                    `;
+                    managerPanel.appendChild(row);
+                }
+            });
+        }
+
+        function assignSubAudio(modeKey, subKey, audioId) {
+            if (!tempSubAssignedAudioDraft[tempSelectedLang][modeKey]) {
+                tempSubAssignedAudioDraft[tempSelectedLang][modeKey] = {};
+            }
+            tempSubAssignedAudioDraft[tempSelectedLang][modeKey][subKey] = audioId;
+            refreshSettingsEditorFields();
+        }
+
+        function removeAudioFromLibrary(audioId) {
+            stopAllAudio();
+            appState.audioLibrary = appState.audioLibrary.filter(a => a.id !== audioId);
+            ['zh', 'nan', 'id', 'en'].forEach(l => {
+                ['npo', 'fall', 'rising', 'turning'].forEach(m => {
+                    if (tempAssignedAudioDraft[l][m] === audioId) tempAssignedAudioDraft[l][m] = 'tts';
+                    if (appState.assignedAudio[l][m] === audioId) appState.assignedAudio[l][m] = 'tts';
+                });
+                ['1', '2', '3'].forEach(k => {
+                    if (tempSubAssignedAudioDraft[l].rising?.[k] === audioId) tempSubAssignedAudioDraft[l].rising[k] = 'tts';
+                    if (appState.subAssignedAudio[l].rising?.[k] === audioId) appState.subAssignedAudio[l].rising[k] = 'tts';
+                });
+                ['left', 'supine', 'right'].forEach(p => {
+                    if (tempSubAssignedAudioDraft[l].turning?.[p] === audioId) tempSubAssignedAudioDraft[l].turning[p] = 'tts';
+                    if (appState.subAssignedAudio[l].turning?.[p] === audioId) appState.subAssignedAudio[l].turning[p] = 'tts';
+                });
+            });
+            renderAudioLibraryUI();
+            refreshSettingsEditorFields();
+        }
+
+        function assignAudioToCurrentLangMode() {
+            const selectedAudioId = document.getElementById('select-assigned-audio').value;
+            tempAssignedAudioDraft[tempSelectedLang][tempSelectedMode] = selectedAudioId;
+            toggleTTSOptionsVisibility(selectedAudioId === 'tts');
+        }
+
+        function toggleTTSOptionsVisibility(isTTS) {
+            const box = document.getElementById('tts-options-box');
+            if (isTTS) {
+                box.classList.remove('opacity-40', 'pointer-events-none');
+            } else {
+                box.classList.add('opacity-40', 'pointer-events-none');
+            }
+        }
+
+        function updateScheduleTypeUI() {
+            const selectedType = document.querySelector('input[name="schedule-type"]:checked').value;
+            const timeBox = document.getElementById('sched-time-box');
+            const intervalBox = document.getElementById('sched-interval-box');
+
+            if (selectedType === 'once') {
+                timeBox.classList.remove('opacity-40', 'pointer-events-none');
+                intervalBox.classList.add('opacity-40', 'pointer-events-none');
+            } else if (selectedType === 'interval') {
+                timeBox.classList.add('opacity-40', 'pointer-events-none');
+                intervalBox.classList.remove('opacity-40', 'pointer-events-none');
+            } else if (selectedType === 'time_then_interval') {
+                timeBox.classList.remove('opacity-40', 'pointer-events-none');
+                intervalBox.classList.remove('opacity-40', 'pointer-events-none');
+            }
+        }
+
+        function testVoiceFromSettings() {
+            const previewText = document.getElementById('input-custom-text').value.trim();
+            const previewAudioId = document.getElementById('select-assigned-audio').value;
+            appState.selectedVoiceURI = document.getElementById('input-voice-select').value;
+            appState.speechRate = parseFloat(document.getElementById('input-speech-rate').value) || 0.85;
+
+            playGentleChime(false);
+            setTimeout(() => {
+                playAudioForLangAndMode(tempSelectedLang, tempSelectedMode, previewText, previewAudioId);
+            }, 300);
+        }
+
+        function saveNurseSettings() {
+            appState.bedNumber = document.getElementById('input-bed-number').value.trim() || '08-1';
+            appState.selectedVoiceURI = document.getElementById('input-voice-select').value;
+            appState.speechRate = parseFloat(document.getElementById('input-speech-rate').value) || 0.85;
+            appState.customImages = { ...tempCustomImagesDraft };
+
+            appState.turningCurrent = document.getElementById('input-turn-initial-pos').value;
+            appState.turningLocked = {
+                left: document.getElementById('lock-turn-left').checked,
+                supine: document.getElementById('lock-turn-supine').checked,
+                right: document.getElementById('lock-turn-right').checked
+            };
+
+            ['zh', 'nan', 'id', 'en'].forEach(l => {
+                appState.customTexts[l] = { ...tempTextsDraft[l] };
+                appState.assignedAudio[l] = { ...tempAssignedAudioDraft[l] };
+                appState.subAssignedAudio[l] = {
+                    rising: { ...tempSubAssignedAudioDraft[l].rising },
+                    turning: { ...tempSubAssignedAudioDraft[l].turning }
+                };
+            });
+
+            appState.lang = tempSelectedLang;
+            appState.mode = tempSelectedMode;
+
+            appState.scheduleEnabled = document.getElementById('toggle-schedule').checked;
+            appState.scheduleType = document.querySelector('input[name="schedule-type"]:checked').value;
+            appState.scheduleTime = document.getElementById('input-schedule-time').value;
+            appState.scheduleIntervalMinutes = parseInt(document.getElementById('input-schedule-interval').value, 10) || 120;
+            appState.lastTriggeredMinute = '';
+            appState.hasTriggeredInitialTime = false;
+
+            if (appState.scheduleIntervalMinutes > 0) {
+                appState.intervalCountdownSeconds = appState.scheduleIntervalMinutes * 60;
+            }
+
+            updateScheduleBadgeText();
+            applyAllUI();
+            closeNurseModal();
+        }
+    </script>
+</body>
+</html>

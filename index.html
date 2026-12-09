@@ -2352,6 +2352,21 @@
             applyAllUI();
             closeNurseModal();
         }
+            function preloadAudioLibrary(library) {
+            if (!Array.isArray(library)) return [];
+
+            return library
+            .filter((item) => item && item.url && !item.url.startsWith("data:"))
+            .map((item) => {
+            const audio = new Audio();
+            audio.preload = "auto";
+            audio.src = item.url;
+            audio.load();
+            return { id: item.id, audio };
+            });
+        }
+
+            preloadAudioLibrary(appState.audioLibrary);
     </script>
 </body>
 </html>
